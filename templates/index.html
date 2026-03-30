@@ -397,7 +397,15 @@
         .then(async response => {
           if (response.status === 429) { showNotification("Server Daily Quota Exceeded. Please try again later."); return null; }
           if (response.status === 410) { showNotification("Cannot Detect Face/Background in one of the images."); return null; }
-          if (response.status === 500) { showNotification("Internal Error, try again later."); return null; }
+          if (response.status === 500) { 
+              return response.json().then(data => {
+                  showNotification("Error: " + (data.error || "Internal Error, try again later.")); 
+                  return null;
+              }).catch(() => {
+                  showNotification("Internal Error, try again later.");
+                  return null;
+              });
+          }
           if (!response.ok) throw new Error("Processing failed.");
           return response.blob();
         })

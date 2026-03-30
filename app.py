@@ -8,6 +8,8 @@ import cloudinary.uploader
 import cloudinary.utils
 import os
 
+load_dotenv()
+
 app = Flask(__name__)
 
 REMOVE_BG_API_KEY = os.getenv("REMOVE_BG_API_KEY")
@@ -137,15 +139,15 @@ def process():
             img = img.resize((passport_width, passport_height), Image.LANCZOS)
             img = ImageOps.expand(img, border=border, fill="black")
             passport_images.append((img, copies))
-        except ValueError as e:
+        except Exception as e:
             err_str = str(e)
             if "410" in err_str or "face" in err_str.lower():
                 return {"error": "face_detection_failed"}, 410
-            elif "429" in err_str or "quota" in err_str.lower():
+            elif "429" in err_str or "quota" in err_str.lower() or "credit" in err_str.lower():
                 return {"error": "quota_exceeded"}, 429
             else:
-                print(err_str)
-                return {"error": err_str}, 500
+                print(f"Unhandled Exception: {e.__class__.__name__}: {err_str}")
+                return {"error": f"{e.__class__.__name__}: {err_str}"}, 500
                 
 
     paste_w = passport_width + 2 * border
