@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Passport Photo Pro</title>
+  <title>erys lab pro photo</title>
   <meta name="description" content="Generate professional passport photos instantly. AI-powered background removal and enhancement for 150+ countries."/>
-  <link rel="icon" href="https://res.cloudinary.com/dcajb02df/image/upload/v1753960691/logo_pyncju.png" type="image/png">
+  <link rel="icon" href="{{ url_for('static', filename='logo.png') }}" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -99,10 +99,18 @@
       backdrop-filter: blur(12px);
     }
     .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
       font-size: 1.1rem;
       font-weight: 700;
       color: var(--text);
       letter-spacing: -0.01em;
+    }
+    .logo img {
+      height: 34px;
+      width: auto;
+      display: block;
     }
     nav { display: flex; align-items: center; gap: 8px; }
     nav a {
@@ -483,7 +491,10 @@
 
   <!-- Header -->
   <header>
-    <div class="logo">Passport Photo Pro</div>
+    <div class="logo">
+      <img src="{{ url_for('static', filename='logo.png') }}" alt="erys lab pro photo" />
+      <span>erys lab pro photo</span>
+    </div>
     <nav>
       <a href="#">Home</a>
       <a href="#" class="active">Upload</a>
@@ -594,7 +605,7 @@
       <a href="#">Terms</a>
       <a href="#">Privacy Policy</a>
     </div>
-    <p class="footer-copy">© 2024 Passport Photo Pro</p>
+    <p class="footer-copy">© 2024 erys lab pro photo</p>
     <div class="footer-icons">
       <button class="footer-icon-btn" title="Share">
         <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -1,4 +1,4 @@
-from flask import Flask, request, render_template, send_file
+from flask import Flask, request, render_template, make_response
 from PIL import Image, ImageOps
 from io import BytesIO
 from dotenv import load_dotenv
@@ -197,12 +197,10 @@ def process():
     output.seek(0)
     print("DEBUG: Returning PDF to client")
 
-    return send_file(
-        output,
-        mimetype="application/pdf",
-        as_attachment=True,
-        download_name="passport-sheet.pdf",
-    )
+    response = make_response(output.getvalue())
+    response.headers['Content-Type'] = 'application/pdf'
+    response.headers['Content-Disposition'] = 'attachment; filename=passport-sheet.pdf'
+    return response
 
 
 if __name__ == "__main__":
