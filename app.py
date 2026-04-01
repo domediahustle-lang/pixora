@@ -22,7 +22,11 @@ app.secret_key = os.getenv("SECRET_KEY", "dev-fallback-key-change-me")
 
 REMOVE_BG_API_KEY = os.getenv("REMOVE_BG_API_KEY")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instantphotos.db")
+IS_VERCEL = os.getenv("VERCEL", "") != ""
+if IS_VERCEL:
+    DB_PATH = "/tmp/instantphotos.db"
+else:
+    DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instantphotos.db")
 
 cloudinary.config(
     cloud_name=os.getenv("CLOUDINARY_CLOUD_NAME"),
@@ -68,7 +72,10 @@ def init_db():
     conn.close()
 
 
-init_db()
+try:
+    init_db()
+except Exception:
+    pass
 
 
 # ---------------------------------------------------------------------------
