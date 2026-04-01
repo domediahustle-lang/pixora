@@ -29,9 +29,9 @@
       display:flex;align-items:center;gap:10px;
       margin-bottom:36px;
     }
-    .sidebar-brand .dot{
-      width:10px;height:10px;border-radius:3px;
-      background:#3730a3;transform:rotate(12deg);
+    .sidebar-brand img{
+      width:26px;height:26px;border-radius:5px;
+      object-fit:cover;
     }
     .sidebar-brand span{font-size:.9rem;font-weight:600;color:#64748b}
     .nav-section{
@@ -232,7 +232,7 @@
   <!-- Sidebar -->
   <aside class="sidebar">
     <div class="sidebar-brand">
-      <div class="dot"></div>
+      <img src="{{ url_for('static', filename='logo.png') }}" alt="erys labs"/>
       <span>pro photo</span>
     </div>
     <div class="nav-section">Overview</div>

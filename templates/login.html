@@ -29,10 +29,9 @@
       gap:10px;
       margin-bottom:40px;
     }
-    .brand-dot{
-      width:10px;height:10px;border-radius:3px;
-      background:#3730a3;
-      transform:rotate(12deg);
+    .brand-img{
+      width:28px;height:28px;border-radius:6px;
+      object-fit:cover;
     }
     .brand span{
       font-size:.95rem;font-weight:600;
@@ -113,7 +112,7 @@
 <body>
   <div class="login-wrap">
     <div class="brand">
-      <div class="brand-dot"></div>
+      <img class="brand-img" src="{{ url_for('static', filename='logo.png') }}" alt="erys labs"/>
       <span>pro photo admin</span>
     </div>
     <h1>Welcome back</h1>
