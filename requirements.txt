@@ -18,4 +18,4 @@ requests==2.32.4
 python-dotenv
 pillow
 gunicorn
-libsql-client>=0.14.0
+libsql-client==0.3.1
