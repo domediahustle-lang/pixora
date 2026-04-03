@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
+import urllib.parse
 from contextlib import contextmanager
 from typing import Any, List, Optional, Sequence
 
@@ -13,6 +14,29 @@ except ImportError:
     libsql_client = None  # type: ignore
 
 IS_VERCEL = os.getenv("VERCEL", "").strip() != ""
+
+
+def _turso_prefer_http_transport() -> bool:
+    """HTTP (stateless) avoids WebSocket/Hrana issues on some serverless runtimes."""
+    v = os.getenv("TURSO_USE_HTTP", "").strip().lower()
+    if v in ("0", "false", "no"):
+        return False
+    if v in ("1", "true", "yes"):
+        return True
+    return IS_VERCEL
+
+
+def _turso_connection_url() -> str:
+    """Turso dashboard often shows libsql://…; on Vercel we use https://… (SQL over HTTP)."""
+    raw = os.getenv("TURSO_DATABASE_URL", "").strip()
+    if not raw or not _turso_prefer_http_transport():
+        return raw
+    parsed = urllib.parse.urlparse(raw)
+    if parsed.scheme != "libsql":
+        return raw
+    return urllib.parse.urlunparse(
+        ("https", parsed.netloc, parsed.path or "", "", "", "")
+    )
 
 
 def use_turso() -> bool:
@@ -35,12 +59,17 @@ def _sqlite_db_path() -> str:
 
 
 def db_health_info() -> dict:
+    raw_url = os.getenv("TURSO_DATABASE_URL", "").strip()
+    via_https = bool(
+        raw_url.startswith("libsql://") and _turso_connection_url().startswith("https://")
+    )
     return {
         "on_vercel": IS_VERCEL,
-        "turso_url_set": bool(os.getenv("TURSO_DATABASE_URL", "").strip()),
+        "turso_url_set": bool(raw_url),
         "turso_token_set": bool(os.getenv("TURSO_AUTH_TOKEN", "").strip()),
         "libsql_imported": libsql_client is not None,
         "using_turso": use_turso(),
+        "turso_libsql_rewritten_to_https": via_https,
     }
 
 
@@ -98,7 +127,7 @@ _schema_ready = False
 def _db_session():
     """One DB connection; used by init_db and get_db (avoids recursion)."""
     if use_turso():
-        url = os.getenv("TURSO_DATABASE_URL", "").strip()
+        url = _turso_connection_url()
         token = os.getenv("TURSO_AUTH_TOKEN", "").strip()
         client = libsql_client.create_client_sync(  # type: ignore
             url, auth_token=token
