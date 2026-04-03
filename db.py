@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from contextlib import contextmanager
 from typing import Any, List, Optional, Sequence
 
@@ -73,8 +74,13 @@ class TursoBackend:
         pass
 
 
+_schema_lock = threading.Lock()
+_schema_ready = False
+
+
 @contextmanager
-def get_db():
+def _db_session():
+    """One DB connection; used by init_db and get_db (avoids recursion)."""
     if USE_TURSO:
         client = libsql_client.create_client_sync(  # type: ignore
             TURSO_DATABASE_URL, auth_token=TURSO_AUTH_TOKEN
@@ -127,7 +133,7 @@ def init_db() -> None:
         )
         """,
     ]
-    with get_db() as db:
+    with _db_session() as db:
         for stmt in statements:
             db.execute(stmt.strip())
         db.commit()
@@ -146,8 +152,20 @@ def _table_columns(db, table: str) -> List[str]:
 
 
 def _ensure_column_account_id() -> None:
-    with get_db() as db:
+    with _db_session() as db:
         cols = _table_columns(db, "jobs")
         if "account_id" not in cols:
             db.execute("ALTER TABLE jobs ADD COLUMN account_id INTEGER")
             db.commit()
+
+
+@contextmanager
+def get_db():
+    global _schema_ready
+    if not _schema_ready:
+        with _schema_lock:
+            if not _schema_ready:
+                init_db()
+                _schema_ready = True
+    with _db_session() as db:
+        yield db

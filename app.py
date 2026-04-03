@@ -6,6 +6,8 @@ from PIL import Image, ImageOps
 from io import BytesIO
 from dotenv import load_dotenv
 from functools import wraps
+
+load_dotenv()
 from werkzeug.security import check_password_hash, generate_password_hash
 import requests
 import cloudinary
@@ -15,9 +17,7 @@ import re
 import time
 import os
 
-from db import get_db, init_db, USE_TURSO, IS_VERCEL
-
-load_dotenv()
+from db import get_db, USE_TURSO, IS_VERCEL
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", "dev-fallback-key-change-me")
@@ -30,17 +30,6 @@ cloudinary.config(
     api_key=os.getenv("CLOUDINARY_API_KEY"),
     api_secret=os.getenv("CLOUDINARY_API_SECRET"),
 )
-
-
-# ---------------------------------------------------------------------------
-# App init
-# ---------------------------------------------------------------------------
-
-
-try:
-    init_db()
-except Exception:
-    pass
 
 
 def safe_next(raw: str | None) -> str:
@@ -147,7 +136,8 @@ def auth_signup():
                             (email, ph),
                         )
                         db.commit()
-            except Exception:
+            except Exception as exc:
+                app.logger.warning("signup failed: %s", exc, exc_info=True)
                 error = "Could not create account. Try again."
         if not error:
             with get_db() as db:
