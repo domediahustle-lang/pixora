@@ -6,14 +6,16 @@ from PIL import Image, ImageOps
 from io import BytesIO
 from dotenv import load_dotenv
 from functools import wraps
+from werkzeug.security import check_password_hash, generate_password_hash
 import requests
 import cloudinary
 import cloudinary.uploader
 import cloudinary.utils
-import sqlite3
-import uuid
+import re
 import time
 import os
+
+from db import get_db, init_db, USE_TURSO, IS_VERCEL
 
 load_dotenv()
 
@@ -22,11 +24,6 @@ app.secret_key = os.getenv("SECRET_KEY", "dev-fallback-key-change-me")
 
 REMOVE_BG_API_KEY = os.getenv("REMOVE_BG_API_KEY")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
-IS_VERCEL = os.getenv("VERCEL", "") != ""
-if IS_VERCEL:
-    DB_PATH = "/tmp/instantphotos.db"
-else:
-    DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "instantphotos.db")
 
 cloudinary.config(
     cloud_name=os.getenv("CLOUDINARY_CLOUD_NAME"),
@@ -36,40 +33,8 @@ cloudinary.config(
 
 
 # ---------------------------------------------------------------------------
-# Database
+# App init
 # ---------------------------------------------------------------------------
-
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    return conn
-
-
-def init_db():
-    conn = get_db()
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT UNIQUE NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            total_jobs INTEGER DEFAULT 0,
-            total_images INTEGER DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS jobs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_session_id TEXT NOT NULL,
-            image_count INTEGER DEFAULT 0,
-            total_copies INTEGER DEFAULT 0,
-            status TEXT DEFAULT 'pending',
-            error_message TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            processing_time_ms INTEGER DEFAULT 0
-        );
-    """)
-    conn.commit()
-    conn.close()
 
 
 try:
@@ -78,38 +43,136 @@ except Exception:
     pass
 
 
+def safe_next(raw: str | None) -> str:
+    if not raw or not isinstance(raw, str):
+        return url_for("index")
+    if not raw.startswith("/") or raw.startswith("//"):
+        return url_for("index")
+    return raw
+
+
+@app.context_processor
+def inject_account() -> dict:
+    return {
+        "current_account_email": session.get("account_email"),
+        "current_account_id": session.get("account_id"),
+    }
+
+
 # ---------------------------------------------------------------------------
-# Session tracking middleware
+# Auth gate (app users, not admin)
 # ---------------------------------------------------------------------------
 
+
 @app.before_request
-def track_user_session():
-    if request.path.startswith("/static"):
+def require_login_and_touch_account():
+    path = request.path
+    if path.startswith("/static"):
         return
-    if "user_session" not in session:
-        session["user_session"] = str(uuid.uuid4())
-    sid = session["user_session"]
+    if path.startswith("/admin") or path.startswith("/auth/"):
+        return
+    aid = session.get("account_id")
+    if not aid:
+        return redirect(url_for("auth_login", next=request.full_path))
     try:
-        conn = get_db()
-        existing = conn.execute(
-            "SELECT id FROM users WHERE session_id = ?", (sid,)
-        ).fetchone()
-        if existing:
-            conn.execute(
-                "UPDATE users SET last_active = CURRENT_TIMESTAMP WHERE session_id = ?",
-                (sid,),
+        with get_db() as db:
+            db.execute(
+                "UPDATE accounts SET last_active = CURRENT_TIMESTAMP WHERE id = ?",
+                (aid,),
             )
-        else:
-            conn.execute("INSERT INTO users (session_id) VALUES (?)", (sid,))
-        conn.commit()
-        conn.close()
+            db.commit()
     except Exception:
         pass
+
+
+@app.route("/auth/login", methods=["GET", "POST"])
+def auth_login():
+    if session.get("account_id"):
+        return redirect(safe_next(request.args.get("next")))
+    error = None
+    next_url = safe_next(request.args.get("next"))
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+        next_url = safe_next(request.form.get("next") or next_url)
+        if not email or not password:
+            error = "Email and password required."
+        else:
+            row = None
+            try:
+                with get_db() as db:
+                    row = db.fetchone(
+                        "SELECT id, password_hash FROM accounts WHERE email = ?",
+                        (email,),
+                    )
+            except Exception:
+                error = "Could not reach database. Try again later."
+            if not error:
+                if row and check_password_hash(row["password_hash"], password):
+                    session["account_id"] = row["id"]
+                    session["account_email"] = email
+                    session.permanent = True
+                    return redirect(next_url)
+                error = "Invalid email or password."
+    return render_template("auth/login.html", error=error, next=next_url)
+
+
+@app.route("/auth/signup", methods=["GET", "POST"])
+def auth_signup():
+    if session.get("account_id"):
+        return redirect(url_for("index"))
+    error = None
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+        confirm = request.form.get("confirm") or ""
+        if not email or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            error = "Enter a valid email."
+        elif len(password) < 8:
+            error = "Password must be at least 8 characters."
+        elif password != confirm:
+            error = "Passwords do not match."
+        else:
+            try:
+                with get_db() as db:
+                    exists = db.fetchone(
+                        "SELECT id FROM accounts WHERE email = ?", (email,)
+                    )
+                    if exists:
+                        error = "An account with this email already exists."
+                    else:
+                        ph = generate_password_hash(password)
+                        db.execute(
+                            "INSERT INTO accounts (email, password_hash) VALUES (?, ?)",
+                            (email, ph),
+                        )
+                        db.commit()
+            except Exception:
+                error = "Could not create account. Try again."
+        if not error:
+            with get_db() as db:
+                row = db.fetchone(
+                    "SELECT id FROM accounts WHERE email = ?", (email,)
+                )
+            if row:
+                session["account_id"] = row["id"]
+                session["account_email"] = email
+                session.permanent = True
+                return redirect(url_for("index"))
+    return render_template("auth/signup.html", error=error)
+
+
+@app.route("/auth/logout", methods=["POST"])
+def auth_logout():
+    session.pop("account_id", None)
+    session.pop("account_email", None)
+    return redirect(url_for("auth_login"))
 
 
 # ---------------------------------------------------------------------------
 # Admin auth
 # ---------------------------------------------------------------------------
+
 
 def admin_required(f):
     @wraps(f)
@@ -117,6 +180,7 @@ def admin_required(f):
         if not session.get("is_admin"):
             return redirect(url_for("admin_login"))
         return f(*args, **kwargs)
+
     return decorated
 
 
@@ -140,65 +204,120 @@ def admin_logout():
 @app.route("/admin")
 @admin_required
 def admin_dashboard():
-    return render_template("admin.html")
+    return render_template(
+        "admin.html",
+        db_warning=IS_VERCEL and not USE_TURSO,
+    )
 
 
 @app.route("/admin/api/stats")
 @admin_required
 def admin_stats():
-    conn = get_db()
-    total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-    total_jobs = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
-    total_images = conn.execute(
-        "SELECT COALESCE(SUM(image_count), 0) FROM jobs"
-    ).fetchone()[0]
-    successful = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE status = 'success'"
-    ).fetchone()[0]
-    success_rate = round((successful / total_jobs * 100) if total_jobs > 0 else 0, 1)
-    jobs_today = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE DATE(created_at) = DATE('now')"
-    ).fetchone()[0]
-    daily_activity = conn.execute("""
-        SELECT DATE(created_at) as day, COUNT(*) as count
-        FROM jobs WHERE created_at >= DATE('now', '-30 days')
-        GROUP BY DATE(created_at) ORDER BY day
-    """).fetchall()
-    users_list = conn.execute("""
-        SELECT session_id, created_at, last_active, total_jobs, total_images
-        FROM users ORDER BY last_active DESC LIMIT 200
-    """).fetchall()
-    conn.close()
-    return jsonify({
-        "total_users": total_users, "total_jobs": total_jobs,
-        "total_images": total_images, "success_rate": success_rate,
-        "jobs_today": jobs_today,
-        "daily_activity": [{"day": r["day"], "count": r["count"]} for r in daily_activity],
-        "users": [{"session_id": r["session_id"], "created_at": r["created_at"],
-                    "last_active": r["last_active"], "total_jobs": r["total_jobs"],
-                    "total_images": r["total_images"]} for r in users_list],
-    })
+    with get_db() as db:
+        total_users = db.fetchone("SELECT COUNT(*) AS c FROM accounts")
+        total_users = int(total_users["c"]) if total_users else 0
+        total_jobs = db.fetchone("SELECT COUNT(*) AS c FROM jobs")
+        total_jobs = int(total_jobs["c"]) if total_jobs else 0
+        total_images = db.fetchone(
+            "SELECT COALESCE(SUM(image_count), 0) AS c FROM jobs"
+        )
+        total_images = int(total_images["c"]) if total_images else 0
+        successful = db.fetchone(
+            "SELECT COUNT(*) AS c FROM jobs WHERE status = 'success'"
+        )
+        successful = int(successful["c"]) if successful else 0
+        success_rate = (
+            round((successful / total_jobs * 100) if total_jobs > 0 else 0, 1)
+        )
+        jobs_today = db.fetchone(
+            "SELECT COUNT(*) AS c FROM jobs WHERE DATE(created_at) = DATE('now')"
+        )
+        jobs_today = int(jobs_today["c"]) if jobs_today else 0
+        daily_activity = db.fetchall(
+            """
+            SELECT DATE(created_at) AS day, COUNT(*) AS count
+            FROM jobs
+            WHERE created_at >= DATE('now', '-30 days')
+            GROUP BY DATE(created_at) ORDER BY day
+            """
+        )
+        users_list = db.fetchall(
+            """
+            SELECT a.id, a.email, a.created_at, a.last_active,
+                SUM(CASE WHEN j.status = 'success' THEN 1 ELSE 0 END) AS total_jobs,
+                COALESCE(
+                    SUM(
+                        CASE WHEN j.status = 'success' THEN j.image_count
+                        ELSE 0 END
+                    ), 0
+                ) AS total_images
+            FROM accounts a
+            LEFT JOIN jobs j ON j.account_id = a.id
+            GROUP BY a.id, a.email, a.created_at, a.last_active
+            ORDER BY a.last_active DESC
+            LIMIT 200
+            """
+        )
+    return jsonify(
+        {
+            "total_users": total_users,
+            "total_jobs": total_jobs,
+            "total_images": total_images,
+            "success_rate": success_rate,
+            "jobs_today": jobs_today,
+            "daily_activity": [
+                {"day": r["day"], "count": r["count"]} for r in daily_activity
+            ],
+            "users": [
+                {
+                    "id": r["id"],
+                    "email": r["email"],
+                    "created_at": r["created_at"],
+                    "last_active": r["last_active"],
+                    "total_jobs": int(r["total_jobs"] or 0),
+                    "total_images": int(r["total_images"] or 0),
+                }
+                for r in users_list
+            ],
+            "use_turso": USE_TURSO,
+        }
+    )
 
 
-@app.route("/admin/api/user/<session_id>/jobs")
+@app.route("/admin/api/account/<int:account_id>/jobs")
 @admin_required
-def admin_user_jobs(session_id):
-    conn = get_db()
-    jobs = conn.execute("""
-        SELECT id, image_count, total_copies, status, error_message,
-               created_at, processing_time_ms
-        FROM jobs WHERE user_session_id = ? ORDER BY created_at DESC LIMIT 100
-    """, (session_id,)).fetchall()
-    conn.close()
-    return jsonify({"jobs": [{"id": r["id"], "image_count": r["image_count"],
-        "total_copies": r["total_copies"], "status": r["status"],
-        "error_message": r["error_message"], "created_at": r["created_at"],
-        "processing_time_ms": r["processing_time_ms"]} for r in jobs]})
+def admin_account_jobs(account_id):
+    with get_db() as db:
+        jobs = db.fetchall(
+            """
+            SELECT id, image_count, total_copies, status, error_message,
+                   created_at, processing_time_ms
+            FROM jobs WHERE account_id = ? ORDER BY created_at DESC LIMIT 100
+            """,
+            (account_id,),
+        )
+    return jsonify(
+        {
+            "jobs": [
+                {
+                    "id": r["id"],
+                    "image_count": r["image_count"],
+                    "total_copies": r["total_copies"],
+                    "status": r["status"],
+                    "error_message": r["error_message"],
+                    "created_at": r["created_at"],
+                    "processing_time_ms": r["processing_time_ms"],
+                }
+                for r in jobs
+            ]
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
-# Public routes
+# Public app (login required except blocked above)
 # ---------------------------------------------------------------------------
+
 
 @app.route("/")
 def index():
@@ -217,7 +336,9 @@ def process_single_image(input_image_bytes):
             error_info = response.json()
             if error_info.get("errors"):
                 error_code = error_info["errors"][0].get("code", "unknown_error")
-                raise ValueError(f"bg_removal_failed:{error_code}:{response.status_code}")
+                raise ValueError(
+                    f"bg_removal_failed:{error_code}:{response.status_code}"
+                )
         except ValueError:
             raise
         except Exception:
@@ -261,20 +382,35 @@ def process_single_image(input_image_bytes):
     return passport_img
 
 
-def log_job(sid, image_count, total_copies, status, error_message, elapsed_ms):
+def log_job(
+    account_id: int,
+    image_count: int,
+    total_copies: int,
+    status: str,
+    error_message: str | None,
+    elapsed_ms: int,
+) -> None:
+    sid_key = f"acc:{account_id}"
     try:
-        conn = get_db()
-        conn.execute(
-            "INSERT INTO jobs (user_session_id, image_count, total_copies, status, error_message, processing_time_ms) VALUES (?, ?, ?, ?, ?, ?)",
-            (sid, image_count, total_copies, status, error_message, elapsed_ms),
-        )
-        if status == "success":
-            conn.execute(
-                "UPDATE users SET total_jobs = total_jobs + 1, total_images = total_images + ? WHERE session_id = ?",
-                (image_count, sid),
+        with get_db() as db:
+            db.execute(
+                """
+                INSERT INTO jobs (
+                    user_session_id, account_id, image_count, total_copies,
+                    status, error_message, processing_time_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sid_key,
+                    account_id,
+                    image_count,
+                    total_copies,
+                    status,
+                    error_message,
+                    elapsed_ms,
+                ),
             )
-        conn.commit()
-        conn.close()
+            db.commit()
     except Exception:
         pass
 
@@ -282,7 +418,10 @@ def log_job(sid, image_count, total_copies, status, error_message, elapsed_ms):
 @app.route("/process", methods=["POST"])
 def process():
     t_start = time.time()
-    sid = session.get("user_session", "unknown")
+    aid = session.get("account_id")
+    if not aid:
+        return {"error": "Unauthorized"}, 401
+
     passport_width = int(request.form.get("width", 390))
     passport_height = int(request.form.get("height", 480))
     border = int(request.form.get("border", 2))
@@ -316,13 +455,38 @@ def process():
             err_str = str(e)
             elapsed_ms = int((time.time() - t_start) * 1000)
             if "410" in err_str or "face" in err_str.lower():
-                log_job(sid, len(images_data), total_copies, "error", "face_detection_failed", elapsed_ms)
+                log_job(
+                    aid,
+                    len(images_data),
+                    total_copies,
+                    "error",
+                    "face_detection_failed",
+                    elapsed_ms,
+                )
                 return {"error": "face_detection_failed"}, 410
-            elif "429" in err_str or "quota" in err_str.lower() or "credit" in err_str.lower():
-                log_job(sid, len(images_data), total_copies, "error", "quota_exceeded", elapsed_ms)
+            elif (
+                "429" in err_str
+                or "quota" in err_str.lower()
+                or "credit" in err_str.lower()
+            ):
+                log_job(
+                    aid,
+                    len(images_data),
+                    total_copies,
+                    "error",
+                    "quota_exceeded",
+                    elapsed_ms,
+                )
                 return {"error": "quota_exceeded"}, 429
             else:
-                log_job(sid, len(images_data), total_copies, "error", err_str, elapsed_ms)
+                log_job(
+                    aid,
+                    len(images_data),
+                    total_copies,
+                    "error",
+                    err_str,
+                    elapsed_ms,
+                )
                 return {"error": f"{e.__class__.__name__}: {err_str}"}, 500
 
     paste_w = passport_width + 2 * border
@@ -352,15 +516,23 @@ def process():
     if len(pages) == 1:
         pages[0].save(output, format="PDF", dpi=(300, 300))
     else:
-        pages[0].save(output, format="PDF", dpi=(300, 300), save_all=True, append_images=pages[1:])
+        pages[0].save(
+            output,
+            format="PDF",
+            dpi=(300, 300),
+            save_all=True,
+            append_images=pages[1:],
+        )
     output.seek(0)
 
     elapsed_ms = int((time.time() - t_start) * 1000)
-    log_job(sid, len(images_data), total_copies, "success", None, elapsed_ms)
+    log_job(aid, len(images_data), total_copies, "success", None, elapsed_ms)
 
     response = make_response(output.getvalue())
     response.headers["Content-Type"] = "application/pdf"
-    response.headers["Content-Disposition"] = "attachment; filename=passport-sheet.pdf"
+    response.headers["Content-Disposition"] = (
+        "attachment; filename=passport-sheet.pdf"
+    )
     return response
 
 

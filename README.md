@@ -6,6 +6,7 @@ A web-based tool to generate print-ready passport photo sheets from uploaded ima
 
 ## 🚀 Features
 
+- **Accounts** — sign up and sign in (passwords stored hashed only); the passport tool requires a logged-in user
 - **Multi-photo upload** — drag & drop or click to upload one or more photos at once
 - **Per-photo copy count** — set how many copies of each photo you need (1–54)
 - **In-browser cropper** — crop each photo to the correct passport aspect ratio before processing
@@ -77,7 +78,18 @@ REMOVE_BG_API_KEY=your_remove_bg_api_key_here
 CLOUDINARY_CLOUD_NAME=your_cloud_name
 CLOUDINARY_API_KEY=your_cloudinary_api_key
 CLOUDINARY_API_SECRET=your_cloudinary_api_secret
+SECRET_KEY=long-random-string-for-flask-sessions
+ADMIN_PASSWORD=choose-a-strong-admin-password
 ```
+
+Optional — **hosted database (recommended for Vercel)** so user accounts persist. If unset, the app uses a local SQLite file (`instantphotos.db` next to `app.py`):
+
+```env
+TURSO_DATABASE_URL=libsql://your-db-name-your-org.turso.io
+TURSO_AUTH_TOKEN=your-turso-token
+```
+
+Create a database at [Turso](https://turso.tech/), then paste the URL and token into Vercel **Project → Settings → Environment Variables**. On Vercel without Turso, the dashboard shows a warning and **sign-up will not persist** across cold starts.
 
 > ⚠️ Never commit your `.env` file. Add it to `.gitignore`.
 
@@ -95,11 +107,17 @@ The server will start at `http://localhost:5000`.
 
 ```
 passport-photo-pro/
-├── app.py                  # Flask backend — image processing & PDF generation
+├── app.py                  # Flask backend — routes, auth, image processing & PDF
+├── db.py                   # SQLite (local) or Turso LibSQL (production)
 ├── requirements.txt        # Python dependencies
 ├── .env                    # Environment variables (not committed)
 ├── templates/
-│   └── index.html          # Frontend UI
+│   ├── index.html          # Main app UI (login required)
+│   ├── login.html          # Admin password login
+│   ├── admin.html          # Admin dashboard
+│   └── auth/
+│       ├── login.html      # User sign-in
+│       └── signup.html     # User registration
 └── README.md
 ```
 

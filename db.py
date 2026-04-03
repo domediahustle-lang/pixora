@@ -1,0 +1,153 @@
+"""SQLite (local) or Turso LibSQL (production) database access."""
+from __future__ import annotations
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from typing import Any, List, Optional, Sequence
+
+try:
+    import libsql_client
+except ImportError:
+    libsql_client = None  # type: ignore
+
+TURSO_DATABASE_URL = os.getenv("TURSO_DATABASE_URL", "").strip()
+TURSO_AUTH_TOKEN = os.getenv("TURSO_AUTH_TOKEN", "").strip()
+IS_VERCEL = os.getenv("VERCEL", "").strip() != ""
+
+if IS_VERCEL and not (TURSO_DATABASE_URL and TURSO_AUTH_TOKEN):
+    DB_PATH = "/tmp/instantphotos.db"
+else:
+    DB_PATH = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "instantphotos.db"
+    )
+
+USE_TURSO = bool(
+    TURSO_DATABASE_URL and TURSO_AUTH_TOKEN and libsql_client is not None
+)
+
+
+class SqliteBackend:
+    def __init__(self, conn: sqlite3.Connection):
+        self._conn = conn
+
+    def fetchone(
+        self, sql: str, params: Optional[Sequence[Any]] = None
+    ) -> Optional[sqlite3.Row]:
+        return self._conn.execute(sql, params or ()).fetchone()
+
+    def fetchall(
+        self, sql: str, params: Optional[Sequence[Any]] = None
+    ) -> List[sqlite3.Row]:
+        return self._conn.execute(sql, params or ()).fetchall()
+
+    def execute(self, sql: str, params: Optional[Sequence[Any]] = None) -> None:
+        self._conn.execute(sql, params or ())
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+
+class TursoBackend:
+    def __init__(self, client: Any):
+        self._client = client
+
+    @staticmethod
+    def _args(params: Optional[Sequence[Any]]) -> Optional[List[Any]]:
+        if params is None:
+            return None
+        return list(params)
+
+    def fetchone(self, sql: str, params: Optional[Sequence[Any]] = None) -> Any:
+        rs = self._client.execute(sql, self._args(params))
+        return rs.rows[0] if rs.rows else None
+
+    def fetchall(self, sql: str, params: Optional[Sequence[Any]] = None) -> List[Any]:
+        rs = self._client.execute(sql, self._args(params))
+        return list(rs.rows)
+
+    def execute(self, sql: str, params: Optional[Sequence[Any]] = None) -> None:
+        self._client.execute(sql, self._args(params))
+
+    def commit(self) -> None:
+        pass
+
+
+@contextmanager
+def get_db():
+    if USE_TURSO:
+        client = libsql_client.create_client_sync(  # type: ignore
+            TURSO_DATABASE_URL, auth_token=TURSO_AUTH_TOKEN
+        )
+        try:
+            yield TursoBackend(client)
+        finally:
+            client.close()
+    else:
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        try:
+            yield SqliteBackend(conn)
+        finally:
+            conn.close()
+
+
+def init_db() -> None:
+    statements = [
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT UNIQUE NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            total_jobs INTEGER DEFAULT 0,
+            total_images INTEGER DEFAULT 0
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_session_id TEXT NOT NULL,
+            image_count INTEGER DEFAULT 0,
+            total_copies INTEGER DEFAULT 0,
+            status TEXT DEFAULT 'pending',
+            error_message TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            processing_time_ms INTEGER DEFAULT 0
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS accounts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+    ]
+    with get_db() as db:
+        for stmt in statements:
+            db.execute(stmt.strip())
+        db.commit()
+    _ensure_column_account_id()
+
+
+def _table_columns(db, table: str) -> List[str]:
+    rows = db.fetchall(f"PRAGMA table_info({table})")
+    out = []
+    for r in rows:
+        if hasattr(r, "keys"):
+            out.append(r["name"])
+        else:
+            out.append(r[1])
+    return out
+
+
+def _ensure_column_account_id() -> None:
+    with get_db() as db:
+        cols = _table_columns(db, "jobs")
+        if "account_id" not in cols:
+            db.execute("ALTER TABLE jobs ADD COLUMN account_id INTEGER")
+            db.commit()

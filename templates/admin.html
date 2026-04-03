@@ -269,7 +269,7 @@
       <div class="stat-card">
         <div class="stat-label">Total Users</div>
         <div class="stat-value" id="statUsers">--</div>
-        <div class="stat-sub">unique visitors tracked</div>
+        <div class="stat-sub">registered accounts</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Jobs Today</div>
@@ -304,15 +304,20 @@
     <!-- Users Table -->
     <div class="table-wrap">
       <div class="table-header">
-        <h3>Users</h3>
-        <input type="text" class="search-input" id="userSearch" placeholder="Search by session ID..."/>
+        <h3>Accounts</h3>
+        <input type="text" class="search-input" id="userSearch" placeholder="Search by email..."/>
       </div>
+      {% if db_warning %}
+      <p style="padding:0 24px 12px;font-size:.85rem;color:#b45309;background:#fffbeb;margin:0;border-bottom:1px solid #fde68a">
+        Sign-ups need a hosted database on Vercel. Set <code>TURSO_DATABASE_URL</code> and <code>TURSO_AUTH_TOKEN</code> in this project&rsquo;s environment variables.
+      </p>
+      {% endif %}
       <table>
         <thead>
           <tr>
-            <th>User</th>
-            <th>First Seen</th>
-            <th>Last Active</th>
+            <th>Email</th>
+            <th>Joined</th>
+            <th>Last active</th>
             <th>Jobs</th>
             <th>Images</th>
             <th>Status</th>
@@ -328,7 +333,7 @@
   <script>
     let allData = null;
     let chartInstance = null;
-    let expandedSid = null;
+    let expandedAccountId = null;
 
     async function loadStats() {
       try {
@@ -413,39 +418,39 @@
     function renderUsers(users) {
       const body = document.getElementById('usersBody');
       if (!users.length) {
-        body.innerHTML = '<tr><td colspan="6" class="empty-state">No users yet.</td></tr>';
+        body.innerHTML = '<tr><td colspan="6" class="empty-state">No accounts yet.</td></tr>';
         return;
       }
       body.innerHTML = '';
       users.forEach(u => {
         const tr = document.createElement('tr');
-        tr.dataset.sid = u.session_id;
+        tr.dataset.accountId = String(u.id);
         const active = isActive(u.last_active);
         tr.innerHTML =
-          '<td><span class="session-id">' + u.session_id.substring(0, 12) + '...</span></td>' +
+          '<td><span class="session-id">' + (u.email || '').replace(/</g, '&lt;') + '</span></td>' +
           '<td>' + fmtDate(u.created_at) + '</td>' +
           '<td>' + fmtDate(u.last_active) + '</td>' +
           '<td>' + u.total_jobs + '</td>' +
           '<td>' + u.total_images + '</td>' +
           '<td><span class="status-dot ' + (active ? 'active' : 'inactive') + '"></span>' + (active ? 'Active' : 'Inactive') + '</td>';
-        tr.addEventListener('click', () => toggleUserDetail(u.session_id, tr));
+        tr.addEventListener('click', () => toggleAccountJobs(u.id, tr));
         body.appendChild(tr);
       });
     }
 
-    async function toggleUserDetail(sid, row) {
+    async function toggleAccountJobs(accountId, row) {
       const next = row.nextElementSibling;
       if (next && next.classList.contains('job-detail-row')) {
         next.remove();
         row.classList.remove('expanded');
-        expandedSid = null;
+        expandedAccountId = null;
         return;
       }
       document.querySelectorAll('.job-detail-row').forEach(r => r.remove());
       document.querySelectorAll('tbody tr.expanded').forEach(r => r.classList.remove('expanded'));
 
       row.classList.add('expanded');
-      expandedSid = sid;
+      expandedAccountId = accountId;
 
       const detailRow = document.createElement('tr');
       detailRow.className = 'job-detail-row';
@@ -456,7 +461,7 @@
       row.after(detailRow);
 
       try {
-        const resp = await fetch('/admin/api/user/' + sid + '/jobs');
+        const resp = await fetch('/admin/api/account/' + accountId + '/jobs');
         const data = await resp.json();
         if (!data.jobs.length) {
           td.textContent = 'No jobs found for this user.';
@@ -494,7 +499,7 @@
     document.getElementById('userSearch').addEventListener('input', e => {
       const q = e.target.value.toLowerCase();
       if (!allData) return;
-      const filtered = allData.users.filter(u => u.session_id.toLowerCase().includes(q));
+      const filtered = allData.users.filter(u => (u.email || '').toLowerCase().includes(q));
       renderUsers(filtered);
     });
 
