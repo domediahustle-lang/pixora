@@ -17,7 +17,7 @@ import re
 import time
 import os
 
-from db import get_db, USE_TURSO, IS_VERCEL
+from db import get_db, use_turso, IS_VERCEL, db_health_info
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", "dev-fallback-key-change-me")
@@ -40,6 +40,12 @@ def safe_next(raw: str | None) -> str:
     return raw
 
 
+@app.route("/api/health/db")
+def api_health_db():
+    """Debug: confirms Turso env (not values) — open without logging in."""
+    return jsonify(db_health_info())
+
+
 @app.context_processor
 def inject_account() -> dict:
     return {
@@ -59,6 +65,8 @@ def require_login_and_touch_account():
     if path.startswith("/static"):
         return
     if path.startswith("/admin") or path.startswith("/auth/"):
+        return
+    if path.startswith("/api/health"):
         return
     aid = session.get("account_id")
     if not aid:
@@ -136,19 +144,18 @@ def auth_signup():
                             (email, ph),
                         )
                         db.commit()
+                        row = db.fetchone(
+                            "SELECT id FROM accounts WHERE email = ?", (email,)
+                        )
+                        if row:
+                            session["account_id"] = row["id"]
+                            session["account_email"] = email
+                            session.permanent = True
+                            return redirect(url_for("index"))
+                        error = "Could not create account. Try again."
             except Exception as exc:
                 app.logger.warning("signup failed: %s", exc, exc_info=True)
                 error = "Could not create account. Try again."
-        if not error:
-            with get_db() as db:
-                row = db.fetchone(
-                    "SELECT id FROM accounts WHERE email = ?", (email,)
-                )
-            if row:
-                session["account_id"] = row["id"]
-                session["account_email"] = email
-                session.permanent = True
-                return redirect(url_for("index"))
     return render_template("auth/signup.html", error=error)
 
 
@@ -196,7 +203,7 @@ def admin_logout():
 def admin_dashboard():
     return render_template(
         "admin.html",
-        db_warning=IS_VERCEL and not USE_TURSO,
+        db_warning=IS_VERCEL and not use_turso(),
     )
 
 
@@ -269,7 +276,7 @@ def admin_stats():
                 }
                 for r in users_list
             ],
-            "use_turso": USE_TURSO,
+            "use_turso": use_turso(),
         }
     )
 

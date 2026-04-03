@@ -12,20 +12,36 @@ try:
 except ImportError:
     libsql_client = None  # type: ignore
 
-TURSO_DATABASE_URL = os.getenv("TURSO_DATABASE_URL", "").strip()
-TURSO_AUTH_TOKEN = os.getenv("TURSO_AUTH_TOKEN", "").strip()
 IS_VERCEL = os.getenv("VERCEL", "").strip() != ""
 
-if IS_VERCEL and not (TURSO_DATABASE_URL and TURSO_AUTH_TOKEN):
-    DB_PATH = "/tmp/instantphotos.db"
-else:
-    DB_PATH = os.path.join(
+
+def use_turso() -> bool:
+    """True when Turso env is set and the libsql client is available (read at call time)."""
+    return bool(
+        os.getenv("TURSO_DATABASE_URL", "").strip()
+        and os.getenv("TURSO_AUTH_TOKEN", "").strip()
+        and libsql_client is not None
+    )
+
+
+def _sqlite_db_path() -> str:
+    u = os.getenv("TURSO_DATABASE_URL", "").strip()
+    t = os.getenv("TURSO_AUTH_TOKEN", "").strip()
+    if IS_VERCEL and not (u and t):
+        return "/tmp/instantphotos.db"
+    return os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "instantphotos.db"
     )
 
-USE_TURSO = bool(
-    TURSO_DATABASE_URL and TURSO_AUTH_TOKEN and libsql_client is not None
-)
+
+def db_health_info() -> dict:
+    return {
+        "on_vercel": IS_VERCEL,
+        "turso_url_set": bool(os.getenv("TURSO_DATABASE_URL", "").strip()),
+        "turso_token_set": bool(os.getenv("TURSO_AUTH_TOKEN", "").strip()),
+        "libsql_imported": libsql_client is not None,
+        "using_turso": use_turso(),
+    }
 
 
 class SqliteBackend:
@@ -81,16 +97,21 @@ _schema_ready = False
 @contextmanager
 def _db_session():
     """One DB connection; used by init_db and get_db (avoids recursion)."""
-    if USE_TURSO:
+    if use_turso():
+        url = os.getenv("TURSO_DATABASE_URL", "").strip()
+        token = os.getenv("TURSO_AUTH_TOKEN", "").strip()
         client = libsql_client.create_client_sync(  # type: ignore
-            TURSO_DATABASE_URL, auth_token=TURSO_AUTH_TOKEN
+            url, auth_token=token
         )
         try:
             yield TursoBackend(client)
         finally:
             client.close()
     else:
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(
+            _sqlite_db_path(),
+            check_same_thread=False,
+        )
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
         try:
