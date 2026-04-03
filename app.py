@@ -70,6 +70,10 @@ def require_login_and_touch_account():
         return
     aid = session.get("account_id")
     if not aid:
+        # Do not redirect POST /process: fetch() would follow to login HTML and
+        # treat it as a PDF blob, showing a false "success" with embed login UI.
+        if request.path == "/process" and request.method == "POST":
+            return jsonify({"error": "Unauthorized"}), 401
         return redirect(url_for("auth_login", next=request.full_path))
     try:
         with get_db() as db:

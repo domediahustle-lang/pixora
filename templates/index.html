@@ -547,8 +547,15 @@
       formData.append('spacing', $('spacing').value);
       formData.append('border', $('border').value);
 
-      fetch('/process', { method: 'POST', body: formData })
+      fetch('/process', { method: 'POST', body: formData, credentials: 'same-origin' })
         .then(function(response) {
+          if (response.status === 401 || response.status === 403) {
+            showToast("Session expired. Sign in again.", "error");
+            setTimeout(function() {
+              window.location.href = '/auth/login?next=' + encodeURIComponent('/');
+            }, 900);
+            return null;
+          }
           if (response.status === 429) { showToast("Daily quota exceeded. Try later.", "error"); return null; }
           if (response.status === 410) { showToast("Could not detect face in one of the images.", "error"); return null; }
           if (response.status === 500) {
@@ -557,6 +564,14 @@
             }).catch(function() { showToast("Something went wrong.", "error"); return null; });
           }
           if (!response.ok) throw new Error("Processing failed.");
+          var ct = (response.headers.get('content-type') || '').toLowerCase();
+          if (ct.indexOf('application/pdf') === -1 && ct.indexOf('pdf') === -1) {
+            showToast("Unexpected response. Try signing in again.", "error");
+            setTimeout(function() {
+              window.location.href = '/auth/login?next=' + encodeURIComponent('/');
+            }, 900);
+            return null;
+          }
           return response.blob();
         })
         .then(function(blob) {
