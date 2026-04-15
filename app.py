@@ -1,0 +1,585 @@
+from flask import (
+    Flask, request, render_template, make_response,
+    session, redirect, url_for, jsonify,
+)
+from PIL import Image, ImageOps
+from io import BytesIO
+from dotenv import load_dotenv
+from functools import wraps
+
+load_dotenv()
+from werkzeug.security import check_password_hash, generate_password_hash
+import requests
+import cloudinary
+import cloudinary.uploader
+import cloudinary.utils
+import re
+import time
+import os
+
+from db import get_db, use_turso, IS_VERCEL, db_health_info
+
+app = Flask(__name__)
+app.secret_key = os.getenv("SECRET_KEY", "dev-fallback-key-change-me")
+
+
+@app.after_request
+def no_store_html_index(response):
+    """Avoid stale index.html in browser while developing (background UI updates)."""
+    if request.endpoint == "index" and response.status_code == 200:
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
+REMOVE_BG_API_KEY = os.getenv("REMOVE_BG_API_KEY")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
+
+cloudinary.config(
+    cloud_name=os.getenv("CLOUDINARY_CLOUD_NAME"),
+    api_key=os.getenv("CLOUDINARY_API_KEY"),
+    api_secret=os.getenv("CLOUDINARY_API_SECRET"),
+)
+
+
+def safe_next(raw: str | None) -> str:
+    if not raw or not isinstance(raw, str):
+        return url_for("index")
+    if not raw.startswith("/") or raw.startswith("//"):
+        return url_for("index")
+    return raw
+
+
+@app.route("/api/health/db")
+def api_health_db():
+    """Debug: confirms Turso env (not values) — open without logging in."""
+    return jsonify(db_health_info())
+
+
+@app.context_processor
+def inject_account() -> dict:
+    return {
+        "current_account_email": session.get("account_email"),
+        "current_account_id": session.get("account_id"),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Auth gate (app users, not admin)
+# ---------------------------------------------------------------------------
+
+
+@app.before_request
+def require_login_and_touch_account():
+    path = request.path
+    if path.startswith("/static"):
+        return
+    if path.startswith("/admin") or path.startswith("/auth/"):
+        return
+    if path.startswith("/api/health"):
+        return
+    aid = session.get("account_id")
+    if not aid:
+        # Do not redirect POST /process: fetch() would follow to login HTML and
+        # treat it as a PDF blob, showing a false "success" with embed login UI.
+        if request.path == "/process" and request.method == "POST":
+            return jsonify({"error": "Unauthorized"}), 401
+        return redirect(url_for("auth_login", next=request.full_path))
+    try:
+        with get_db() as db:
+            db.execute(
+                "UPDATE accounts SET last_active = CURRENT_TIMESTAMP WHERE id = ?",
+                (aid,),
+            )
+            db.commit()
+    except Exception:
+        pass
+
+
+@app.route("/auth/login", methods=["GET", "POST"])
+def auth_login():
+    if session.get("account_id"):
+        return redirect(safe_next(request.args.get("next")))
+    error = None
+    next_url = safe_next(request.args.get("next"))
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+        next_url = safe_next(request.form.get("next") or next_url)
+        if not email or not password:
+            error = "Email and password required."
+        else:
+            row = None
+            try:
+                with get_db() as db:
+                    row = db.fetchone(
+                        "SELECT id, password_hash FROM accounts WHERE email = ?",
+                        (email,),
+                    )
+            except Exception:
+                error = "Could not reach database. Try again later."
+            if not error:
+                if row and check_password_hash(row["password_hash"], password):
+                    session["account_id"] = row["id"]
+                    session["account_email"] = email
+                    session.permanent = True
+                    return redirect(next_url)
+                error = "Invalid email or password."
+    return render_template("auth/login.html", error=error, next=next_url)
+
+
+@app.route("/auth/signup", methods=["GET", "POST"])
+def auth_signup():
+    if session.get("account_id"):
+        return redirect(url_for("index"))
+    error = None
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+        confirm = request.form.get("confirm") or ""
+        if not email or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            error = "Enter a valid email."
+        elif len(password) < 8:
+            error = "Password must be at least 8 characters."
+        elif password != confirm:
+            error = "Passwords do not match."
+        else:
+            try:
+                with get_db() as db:
+                    exists = db.fetchone(
+                        "SELECT id FROM accounts WHERE email = ?", (email,)
+                    )
+                    if exists:
+                        error = "An account with this email already exists."
+                    else:
+                        ph = generate_password_hash(password)
+                        db.execute(
+                            "INSERT INTO accounts (email, password_hash) VALUES (?, ?)",
+                            (email, ph),
+                        )
+                        db.commit()
+                        row = db.fetchone(
+                            "SELECT id FROM accounts WHERE email = ?", (email,)
+                        )
+                        if row:
+                            session["account_id"] = row["id"]
+                            session["account_email"] = email
+                            session.permanent = True
+                            return redirect(url_for("index"))
+                        error = "Could not create account. Try again."
+            except Exception as exc:
+                app.logger.warning("signup failed: %s", exc, exc_info=True)
+                error = "Could not create account. Try again."
+    return render_template("auth/signup.html", error=error)
+
+
+@app.route("/auth/logout", methods=["POST"])
+def auth_logout():
+    session.pop("account_id", None)
+    session.pop("account_email", None)
+    return redirect(url_for("auth_login"))
+
+
+# ---------------------------------------------------------------------------
+# Admin auth
+# ---------------------------------------------------------------------------
+
+
+def admin_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get("is_admin"):
+            return redirect(url_for("admin_login"))
+        return f(*args, **kwargs)
+
+    return decorated
+
+
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    error = None
+    if request.method == "POST":
+        if request.form.get("password") == ADMIN_PASSWORD:
+            session["is_admin"] = True
+            return redirect(url_for("admin_dashboard"))
+        error = "Wrong password"
+    return render_template("login.html", error=error)
+
+
+@app.route("/admin/logout", methods=["POST"])
+def admin_logout():
+    session.pop("is_admin", None)
+    return redirect(url_for("admin_login"))
+
+
+@app.route("/admin")
+@admin_required
+def admin_dashboard():
+    return render_template(
+        "admin.html",
+        db_warning=IS_VERCEL and not use_turso(),
+    )
+
+
+@app.route("/admin/api/stats")
+@admin_required
+def admin_stats():
+    with get_db() as db:
+        total_users = db.fetchone("SELECT COUNT(*) AS c FROM accounts")
+        total_users = int(total_users["c"]) if total_users else 0
+        total_jobs = db.fetchone("SELECT COUNT(*) AS c FROM jobs")
+        total_jobs = int(total_jobs["c"]) if total_jobs else 0
+        total_images = db.fetchone(
+            "SELECT COALESCE(SUM(image_count), 0) AS c FROM jobs"
+        )
+        total_images = int(total_images["c"]) if total_images else 0
+        successful = db.fetchone(
+            "SELECT COUNT(*) AS c FROM jobs WHERE status = 'success'"
+        )
+        successful = int(successful["c"]) if successful else 0
+        success_rate = (
+            round((successful / total_jobs * 100) if total_jobs > 0 else 0, 1)
+        )
+        jobs_today = db.fetchone(
+            "SELECT COUNT(*) AS c FROM jobs WHERE DATE(created_at) = DATE('now')"
+        )
+        jobs_today = int(jobs_today["c"]) if jobs_today else 0
+        daily_activity = db.fetchall(
+            """
+            SELECT DATE(created_at) AS day, COUNT(*) AS count
+            FROM jobs
+            WHERE created_at >= DATE('now', '-30 days')
+            GROUP BY DATE(created_at) ORDER BY day
+            """
+        )
+        users_list = db.fetchall(
+            """
+            SELECT a.id, a.email, a.created_at, a.last_active,
+                SUM(CASE WHEN j.status = 'success' THEN 1 ELSE 0 END) AS total_jobs,
+                COALESCE(
+                    SUM(
+                        CASE WHEN j.status = 'success' THEN j.image_count
+                        ELSE 0 END
+                    ), 0
+                ) AS total_images
+            FROM accounts a
+            LEFT JOIN jobs j ON j.account_id = a.id
+            GROUP BY a.id, a.email, a.created_at, a.last_active
+            ORDER BY a.last_active DESC
+            LIMIT 200
+            """
+        )
+    return jsonify(
+        {
+            "total_users": total_users,
+            "total_jobs": total_jobs,
+            "total_images": total_images,
+            "success_rate": success_rate,
+            "jobs_today": jobs_today,
+            "daily_activity": [
+                {"day": r["day"], "count": r["count"]} for r in daily_activity
+            ],
+            "users": [
+                {
+                    "id": r["id"],
+                    "email": r["email"],
+                    "created_at": r["created_at"],
+                    "last_active": r["last_active"],
+                    "total_jobs": int(r["total_jobs"] or 0),
+                    "total_images": int(r["total_images"] or 0),
+                }
+                for r in users_list
+            ],
+            "use_turso": use_turso(),
+        }
+    )
+
+
+@app.route("/admin/api/account/<int:account_id>/jobs")
+@admin_required
+def admin_account_jobs(account_id):
+    with get_db() as db:
+        jobs = db.fetchall(
+            """
+            SELECT id, image_count, total_copies, status, error_message,
+                   created_at, processing_time_ms
+            FROM jobs WHERE account_id = ? ORDER BY created_at DESC LIMIT 100
+            """,
+            (account_id,),
+        )
+    return jsonify(
+        {
+            "jobs": [
+                {
+                    "id": r["id"],
+                    "image_count": r["image_count"],
+                    "total_copies": r["total_copies"],
+                    "status": r["status"],
+                    "error_message": r["error_message"],
+                    "created_at": r["created_at"],
+                    "processing_time_ms": r["processing_time_ms"],
+                }
+                for r in jobs
+            ]
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Public app (login required except blocked above)
+# ---------------------------------------------------------------------------
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+def _parse_bg_rgb(form) -> tuple[int, int, int]:
+    def clamp(v: int) -> int:
+        return max(0, min(255, v))
+
+    try:
+        r = clamp(int(form.get("bg_r", 255)))
+        g = clamp(int(form.get("bg_g", 255)))
+        b = clamp(int(form.get("bg_b", 255)))
+    except (TypeError, ValueError):
+        return (255, 255, 255)
+    return (r, g, b)
+
+
+def _to_rgba_cutout(img: Image.Image) -> Image.Image:
+    """remove.bg returns RGBA or indexed PNG; normalize to RGBA for masks."""
+    if img.mode == "RGBA":
+        return img
+    if img.mode == "LA":
+        return img.convert("RGBA")
+    if img.mode == "P":
+        return img.convert("RGBA")
+    return img.convert("RGBA")
+
+
+def _composite_subject_on_bg(
+    subject_rgb: Image.Image, alpha: Image.Image, bg_rgb: tuple[int, int, int]
+) -> Image.Image:
+    """Paste subject RGB using alpha onto a flat bg_rgb (handles size mismatch)."""
+    if alpha.size != subject_rgb.size:
+        alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
+    canvas = Image.new("RGB", subject_rgb.size, bg_rgb)
+    canvas.paste(subject_rgb, (0, 0), alpha)
+    return canvas
+
+
+def process_single_image(input_image_bytes, bg_rgb: tuple[int, int, int]):
+    response = requests.post(
+        "https://api.remove.bg/v1.0/removebg",
+        files={"image_file": input_image_bytes},
+        data={"size": "auto"},
+        headers={"X-Api-Key": REMOVE_BG_API_KEY},
+    )
+    if response.status_code != 200:
+        try:
+            error_info = response.json()
+            if error_info.get("errors"):
+                error_code = error_info["errors"][0].get("code", "unknown_error")
+                raise ValueError(
+                    f"bg_removal_failed:{error_code}:{response.status_code}"
+                )
+        except ValueError:
+            raise
+        except Exception:
+            pass
+        raise ValueError(f"bg_removal_failed:unknown:{response.status_code}")
+
+    cutout = _to_rgba_cutout(Image.open(BytesIO(response.content)))
+    alpha_cutout = cutout.split()[3]
+
+    # Upload transparent PNG so gen_restore runs on the subject; enhanced JPEG
+    # often comes back opaque white — we re-apply bg_rgb after using the cutout mask.
+    buffer = BytesIO()
+    cutout.save(buffer, format="PNG")
+    buffer.seek(0)
+    upload_result = cloudinary.uploader.upload(buffer, resource_type="image")
+    image_url = upload_result.get("secure_url")
+    public_id = upload_result.get("public_id")
+    if not image_url:
+        raise ValueError("cloudinary_upload_failed")
+
+    enhanced_url = cloudinary.utils.cloudinary_url(
+        public_id,
+        transformation=[
+            {"effect": "gen_restore"},
+            {"quality": "auto"},
+            {"fetch_format": "auto"},
+        ],
+    )[0]
+    enhanced_img_data = requests.get(enhanced_url).content
+    enh = Image.open(BytesIO(enhanced_img_data))
+
+    if enh.mode in ("RGBA", "LA"):
+        subj = enh.convert("RGBA")
+        r, g, b, a = subj.split()
+        rgb = Image.merge("RGB", (r, g, b))
+        return _composite_subject_on_bg(rgb, a, bg_rgb)
+
+    enh_rgb = enh.convert("RGB")
+    return _composite_subject_on_bg(enh_rgb, alpha_cutout, bg_rgb)
+
+
+def log_job(
+    account_id: int,
+    image_count: int,
+    total_copies: int,
+    status: str,
+    error_message: str | None,
+    elapsed_ms: int,
+) -> None:
+    sid_key = f"acc:{account_id}"
+    try:
+        with get_db() as db:
+            db.execute(
+                """
+                INSERT INTO jobs (
+                    user_session_id, account_id, image_count, total_copies,
+                    status, error_message, processing_time_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sid_key,
+                    account_id,
+                    image_count,
+                    total_copies,
+                    status,
+                    error_message,
+                    elapsed_ms,
+                ),
+            )
+            db.commit()
+    except Exception:
+        pass
+
+
+@app.route("/process", methods=["POST"])
+def process():
+    t_start = time.time()
+    aid = session.get("account_id")
+    if not aid:
+        return {"error": "Unauthorized"}, 401
+
+    passport_width = int(request.form.get("width", 390))
+    passport_height = int(request.form.get("height", 480))
+    border = int(request.form.get("border", 2))
+    spacing = int(request.form.get("spacing", 10))
+    bg_rgb = _parse_bg_rgb(request.form)
+    margin_x, margin_y, horizontal_gap = 10, 10, 10
+    a4_w, a4_h = 2480, 3508
+
+    images_data = []
+    i = 0
+    while f"image_{i}" in request.files:
+        file = request.files[f"image_{i}"]
+        copies = int(request.form.get(f"copies_{i}", 6))
+        images_data.append((file.read(), copies))
+        i += 1
+    if not images_data and "image" in request.files:
+        file = request.files["image"]
+        copies = int(request.form.get("copies", 6))
+        images_data.append((file.read(), copies))
+    if not images_data:
+        return "No image uploaded", 400
+
+    total_copies = sum(c for _, c in images_data)
+    passport_images = []
+    for idx, (img_bytes, copies) in enumerate(images_data):
+        try:
+            img = process_single_image(img_bytes, bg_rgb)
+            img = img.resize((passport_width, passport_height), Image.LANCZOS)
+            img = ImageOps.expand(img, border=border, fill="black")
+            passport_images.append((img, copies))
+        except Exception as e:
+            err_str = str(e)
+            elapsed_ms = int((time.time() - t_start) * 1000)
+            if "410" in err_str or "face" in err_str.lower():
+                log_job(
+                    aid,
+                    len(images_data),
+                    total_copies,
+                    "error",
+                    "face_detection_failed",
+                    elapsed_ms,
+                )
+                return {"error": "face_detection_failed"}, 410
+            elif (
+                "429" in err_str
+                or "quota" in err_str.lower()
+                or "credit" in err_str.lower()
+            ):
+                log_job(
+                    aid,
+                    len(images_data),
+                    total_copies,
+                    "error",
+                    "quota_exceeded",
+                    elapsed_ms,
+                )
+                return {"error": "quota_exceeded"}, 429
+            else:
+                log_job(
+                    aid,
+                    len(images_data),
+                    total_copies,
+                    "error",
+                    err_str,
+                    elapsed_ms,
+                )
+                return {"error": f"{e.__class__.__name__}: {err_str}"}, 500
+
+    paste_w = passport_width + 2 * border
+    paste_h = passport_height + 2 * border
+    pages = []
+    current_page = Image.new("RGB", (a4_w, a4_h), bg_rgb)
+    x, y = margin_x, margin_y
+
+    def new_page():
+        nonlocal current_page, x, y
+        pages.append(current_page)
+        current_page = Image.new("RGB", (a4_w, a4_h), bg_rgb)
+        x, y = margin_x, margin_y
+
+    for passport_img, copies in passport_images:
+        for _ in range(copies):
+            if x + paste_w > a4_w - margin_x:
+                x = margin_x
+                y += paste_h + spacing
+            if y + paste_h > a4_h - margin_y:
+                new_page()
+            current_page.paste(passport_img, (x, y))
+            x += paste_w + horizontal_gap
+    pages.append(current_page)
+
+    output = BytesIO()
+    if len(pages) == 1:
+        pages[0].save(output, format="PDF", dpi=(300, 300))
+    else:
+        pages[0].save(
+            output,
+            format="PDF",
+            dpi=(300, 300),
+            save_all=True,
+            append_images=pages[1:],
+        )
+    output.seek(0)
+
+    elapsed_ms = int((time.time() - t_start) * 1000)
+    log_job(aid, len(images_data), total_copies, "success", None, elapsed_ms)
+
+    response = make_response(output.getvalue())
+    response.headers["Content-Type"] = "application/pdf"
+    response.headers["Content-Disposition"] = (
+        "attachment; filename=passport-sheet.pdf"
+    )
+    return response
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=True)

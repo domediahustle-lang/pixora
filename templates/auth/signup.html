@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Create account &middot; pro photo</title>
+  <link rel="icon" href="{{ url_for('static', filename='logo.png') }}" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap" rel="stylesheet">
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{
+      font-family:'DM Sans',system-ui,sans-serif;
+      min-height:100vh;display:flex;align-items:center;justify-content:center;
+      background:#faf8f5;color:#1a1a2e;
+    }
+    .wrap{width:100%;max-width:400px;padding:0 24px}
+    .brand{display:flex;align-items:center;gap:10px;margin-bottom:36px}
+    .brand img{width:28px;height:28px;border-radius:6px;object-fit:cover}
+    .brand span{font-size:.95rem;font-weight:600;color:#64748b}
+    h1{font-size:1.75rem;font-weight:700;letter-spacing:-.03em;margin-bottom:8px}
+    .subtitle{font-size:.9rem;color:#64748b;margin-bottom:28px;line-height:1.5}
+    .field{margin-bottom:18px}
+    .field label{display:block;font-size:.78rem;font-weight:500;color:#64748b;margin-bottom:7px}
+    .field input{
+      width:100%;padding:12px 14px;border:1.5px solid #e2e0dc;border-radius:10px;
+      background:#fff;font-size:.95rem;font-family:inherit;color:#1a1a2e;outline:none;
+    }
+    .field input:focus{border-color:#3730a3}
+    .hint{font-size:.78rem;color:#94a3b8;margin-top:6px}
+    .error-msg{
+      background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;
+      padding:10px 14px;border-radius:8px;font-size:.85rem;margin-bottom:18px;
+    }
+    .btn{
+      width:100%;padding:13px;border:none;border-radius:10px;background:#3730a3;color:#fff;
+      font-size:.95rem;font-weight:600;font-family:inherit;cursor:pointer;margin-top:6px;
+    }
+    .btn:hover{background:#312e81}
+    .sub-link{text-align:center;margin-top:22px;font-size:.88rem;color:#64748b}
+    .sub-link a{color:#3730a3;font-weight:500;text-decoration:none}
+    .sub-link a:hover{text-decoration:underline}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">
+      <img src="{{ url_for('static', filename='logo.png') }}" alt=""/>
+      <span>pro photo</span>
+    </div>
+    <h1>Create account</h1>
+    <p class="subtitle">Password must be at least 8 characters.</p>
+    {% if error %}<div class="error-msg">{{ error }}</div>{% endif %}
+    <form method="POST" action="{{ url_for('auth_signup') }}">
+      <div class="field">
+        <label for="email">Email</label>
+        <input id="email" type="email" name="email" autocomplete="email" required autofocus/>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" type="password" name="password" autocomplete="new-password" required/>
+        <p class="hint">At least 8 characters.</p>
+      </div>
+      <div class="field">
+        <label for="confirm">Confirm password</label>
+        <input id="confirm" type="password" name="confirm" autocomplete="new-password" required/>
+      </div>
+      <button type="submit" class="btn">Create account</button>
+    </form>
+    <p class="sub-link">Already have an account? <a href="{{ url_for('auth_login') }}">Sign in</a></p>
+  </div>
+</body>
+</html>

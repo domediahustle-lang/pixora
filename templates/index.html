@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
+  <title>pro photo</title>
+  <!-- bg-ui: modal + triple btn v4 -->
+  <link rel="icon" href="{{ url_for('static', filename='logo.png') }}" type="image/png">
+  <meta name="description" content="Generate professional passport photo sheets instantly."/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&display=swap" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js"></script>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    :root{
+      --bg:#faf8f5;--bg2:#f3f1ee;--card:#ffffff;--border:#eae8e4;
+      --text:#1a1a2e;--text2:#3d3d56;--muted:#8a8a9a;
+      --accent:#3730a3;--accent-hover:#312e81;--accent-light:#eeebf5;
+      --red:#b91c1c;--red-bg:#fef2f2;--green:#059669;--green-bg:#ecfdf5;
+      --shadow:0 1px 3px rgba(26,26,46,.06),0 6px 16px rgba(26,26,46,.04);
+    }
+    [data-theme="dark"]{
+      --bg:#1a1a2e;--bg2:#22223a;--card:#272745;--border:#363654;
+      --text:#e8e4df;--text2:#c4c0ba;--muted:#7a7a90;
+      --accent:#818cf8;--accent-hover:#6366f1;--accent-light:#2e2e52;
+      --red:#f87171;--red-bg:#3b1f1f;--green:#34d399;--green-bg:#1a3a2a;
+      --shadow:0 1px 3px rgba(0,0,0,.2),0 6px 16px rgba(0,0,0,.15);
+    }
+    body{font-family:'DM Sans',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;transition:background .3s,color .3s}
+    .site-header{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;gap:12px;background:var(--card);border-bottom:1.5px solid var(--border);position:sticky;top:0;z-index:40;transition:background .3s,border-color .3s}
+    .logo{display:flex;align-items:center;gap:10px;text-decoration:none}
+    .logo-mark{width:32px;height:32px;border-radius:8px;overflow:hidden;flex-shrink:0}
+    .logo-mark img{width:100%;height:100%;object-fit:cover;display:block}
+    .logo-text{font-size:1rem;font-weight:700;letter-spacing:-.02em;color:var(--text)}
+    .header-actions{display:flex;align-items:center;gap:6px}
+    .theme-toggle{width:36px;height:36px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg);color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s}
+    .theme-toggle:hover{color:var(--text);border-color:var(--accent)}
+    .theme-toggle svg{width:18px;height:18px}
+    .header-user{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+    .header-email{font-size:.78rem;color:var(--muted);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .logout-inline{
+      padding:7px 12px;border-radius:8px;border:1.5px solid var(--border);
+      background:var(--card);color:var(--muted);font-size:.78rem;font-weight:500;
+      font-family:inherit;cursor:pointer;transition:all .15s;
+    }
+    .logout-inline:hover{color:var(--accent);border-color:var(--accent)}
+    main{max-width:560px;margin:0 auto;padding:40px 20px 80px}
+    .stepper{display:flex;align-items:center;justify-content:center;gap:0;margin-bottom:36px}
+    .step-dot{width:10px;height:10px;border-radius:50%;background:var(--border);transition:all .25s;position:relative}
+    .step-dot.active{background:var(--accent);transform:scale(1.2)}
+    .step-dot.done{background:var(--green)}
+    .step-dot.done::after{content:'';position:absolute;top:50%;left:50%;width:4px;height:4px;border-radius:50%;background:#fff;transform:translate(-50%,-50%)}
+    .step-line{width:48px;height:2px;background:var(--border);transition:background .25s}
+    .step-line.done{background:var(--green)}
+    .step-panel{display:none;animation:fadeSlide .3s ease}
+    .step-panel.active{display:block}
+    @keyframes fadeSlide{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:translateX(0)}}
+    .step-title{font-size:1.6rem;font-weight:800;letter-spacing:-.035em;margin-bottom:6px;color:var(--text)}
+    .step-desc{font-size:.92rem;color:var(--muted);line-height:1.5;margin-bottom:28px}
+    .drop-zone{border:2px dashed var(--border);border-radius:16px;padding:48px 24px;text-align:center;cursor:pointer;transition:all .2s;background:var(--bg);position:relative}
+    .drop-zone:hover,.drop-zone.drag-over{border-color:var(--accent);background:var(--accent-light)}
+    .drop-zone input{display:none}
+    .drop-icon{width:56px;height:56px;margin:0 auto 20px;border-radius:14px;background:var(--accent-light);display:flex;align-items:center;justify-content:center;transition:transform .2s}
+    .drop-zone:hover .drop-icon{transform:translateY(-2px)}
+    .drop-icon svg{width:26px;height:26px;color:var(--accent)}
+    .drop-text{font-size:1rem;font-weight:600;margin-bottom:4px;color:var(--text)}
+    .drop-hint{color:var(--muted);font-size:.82rem;margin-bottom:18px}
+    .browse-btn{display:inline-block;padding:9px 22px;border:1.5px solid var(--border);border-radius:8px;background:var(--card);color:var(--accent);font-size:.88rem;font-weight:500;font-family:inherit;cursor:pointer;transition:all .15s}
+    .browse-btn:hover{border-color:var(--accent);background:var(--accent-light)}
+    .thumb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:10px;margin-top:20px}
+    .thumb-item{position:relative;border-radius:10px;overflow:hidden;aspect-ratio:3/4;background:var(--bg2);border:1.5px solid var(--border);transition:border-color .15s}
+    .thumb-item:hover{border-color:var(--accent)}
+    .thumb-item img{width:100%;height:100%;object-fit:cover;display:block}
+    .thumb-remove{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;border:none;cursor:pointer;font-size:.75rem;line-height:1;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s}
+    .thumb-item:hover .thumb-remove{opacity:1}
+    .add-more-thumb{aspect-ratio:3/4;border-radius:10px;border:2px dashed var(--border);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--muted);font-size:1.4rem;transition:all .15s;background:none;font-family:inherit}
+    .add-more-thumb:hover{border-color:var(--accent);color:var(--accent)}
+    .photo-row{display:flex;align-items:center;gap:14px;background:var(--card);border:1.5px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px;transition:border-color .15s}
+    .photo-row:hover{border-color:var(--accent)}
+    .photo-row img{width:52px;height:66px;object-fit:cover;border-radius:8px;flex-shrink:0}
+    .photo-row-info{flex:1;min-width:0}
+    .photo-row-name{font-size:.88rem;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .photo-row-status{font-size:.78rem;color:var(--muted);margin-top:3px}
+    .photo-row-status .dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:middle}
+    .photo-row-status .dot.cropped{background:var(--green)}
+    .photo-row-status .dot.raw{background:#d97706}
+    .copies-stepper{display:flex;align-items:center;gap:0;border:1.5px solid var(--border);border-radius:8px;overflow:hidden}
+    .copies-stepper button{width:32px;height:32px;border:none;background:var(--bg);color:var(--text);font-size:1rem;cursor:pointer;font-family:inherit;transition:background .1s;display:flex;align-items:center;justify-content:center}
+    .copies-stepper button:hover{background:var(--accent-light)}
+    .copies-stepper span{width:36px;text-align:center;font-size:.88rem;font-weight:600;background:var(--card);border-left:1px solid var(--border);border-right:1px solid var(--border);line-height:32px}
+    .row-actions{display:flex;gap:6px;margin-left:8px}
+    .row-action{padding:6px 12px;border-radius:6px;font-size:.76rem;font-weight:500;font-family:inherit;cursor:pointer;transition:all .15s;border:1px solid transparent}
+    .row-action.crop{background:var(--accent-light);color:var(--accent);border-color:var(--accent-light)}
+    .row-action.crop:hover{border-color:var(--accent)}
+    .row-action.del{background:var(--red-bg);color:var(--red)}
+    .row-action.del:hover{opacity:.8}
+    .finetune-toggle{display:flex;align-items:center;gap:6px;background:none;border:none;color:var(--muted);font-size:.85rem;font-weight:500;font-family:inherit;cursor:pointer;margin-top:16px;transition:color .15s}
+    .finetune-toggle:hover{color:var(--text)}
+    .finetune-toggle svg{width:15px;height:15px;transition:transform .2s}
+    .finetune-toggle.open svg{transform:rotate(180deg)}
+    .finetune-panel{display:none;background:var(--card);border:1.5px solid var(--border);border-radius:12px;padding:20px;margin-top:10px}
+    .finetune-panel.open{display:block}
+    .bg-hero-heading{font-size:1.15rem;font-weight:800;letter-spacing:-.03em;color:var(--text);margin:0 0 6px}
+    .photos-block-title{font-size:.95rem;font-weight:700;color:var(--text);margin:22px 0 10px}
+    .global-bg-anchor{width:100%;margin:0;max-width:560px;margin-left:auto;margin-right:auto;padding:0 16px 16px}
+    .bg-section{margin-top:0;margin-bottom:0;padding:0;background:var(--card);border:1.5px solid var(--border);border-left:4px solid var(--accent);border-radius:14px;display:block;visibility:visible;overflow:hidden}
+    .bg-section-intro{padding:16px 18px 0;border-bottom:1px solid var(--border)}
+    .bg-section-lead{font-size:.8rem;color:var(--muted);line-height:1.5;margin:0 0 14px}
+    .bg-subsection{padding:16px 18px;border-bottom:1px solid var(--border)}
+    .bg-subsection:last-of-type{border-bottom:none}
+    .bg-subsection-title{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text);margin:0 0 6px}
+    .bg-subsection-desc{font-size:.76rem;color:var(--muted);margin:0 0 12px;line-height:1.45}
+    .bg-preset-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    @media(max-width:520px){.bg-preset-grid{grid-template-columns:1fr}}
+    .bg-preset{display:flex;flex-direction:column;align-items:stretch;text-align:left;padding:12px;border-radius:10px;border:2px solid var(--border);background:var(--bg);font-family:inherit;cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s;min-height:100%}
+    .bg-preset:hover{border-color:var(--accent)}
+    .bg-preset.active{border-color:var(--accent);background:var(--accent-light);box-shadow:0 0 0 1px var(--accent)}
+    .bg-preset-swatch{width:100%;aspect-ratio:1.4;border-radius:6px;border:1.5px solid rgba(0,0,0,.1);margin-bottom:8px}
+    .bg-preset-name{font-size:.85rem;font-weight:700;color:var(--text);display:block;margin-bottom:4px}
+    .bg-preset-badge{font-size:.62rem;font-weight:600;color:var(--accent);line-height:1.3;display:block}
+    .bg-custom-wrap{transition:background .15s}
+    .bg-custom-wrap.bg-custom-active{background:var(--accent-light)}
+    .bg-custom-picker-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-bottom:14px}
+    .bg-color-wrap{display:flex;flex-direction:column;gap:6px}
+    .bg-color-wrap label{font-size:.72rem;font-weight:600;color:var(--muted)}
+    .bg-color-input{width:56px;height:48px;padding:3px;border:2px solid var(--border);border-radius:10px;background:var(--card);cursor:pointer}
+    .bg-hex-display{font-size:.9rem;font-weight:700;font-variant-numeric:tabular-nums;color:var(--text);letter-spacing:.04em}
+    .bg-rgb-sliders{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+    .bg-slider-field label{display:flex;justify-content:space-between;align-items:center;font-size:.72rem;font-weight:600;color:var(--muted);margin-bottom:4px}
+    .bg-slider-field label span{font-weight:700;color:var(--text)}
+    .bg-slider-field input[type=range]{width:100%;accent-color:var(--accent);height:6px}
+    .bg-rgb-numbers{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}
+    .bg-rgb-field{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+    .bg-rgb-field label{font-size:.65rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+    .bg-rgb-field input[type=number]{width:100%;max-width:72px;padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:.85rem;font-family:inherit;font-variant-numeric:tabular-nums}
+    .bg-rgb-field input:focus{outline:none;border-color:var(--accent)}
+    .bg-reset-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border-radius:8px;border:1.5px solid var(--border);background:var(--bg);color:var(--text);font-size:.8rem;font-weight:600;font-family:inherit;cursor:pointer;transition:all .15s}
+    .bg-reset-btn:hover{border-color:var(--accent);color:var(--accent)}
+    .bg-preview-wrap{padding-top:4px}
+    .bg-preview-label{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:8px}
+    .bg-preview-sheet{width:100%;max-width:min(280px,100%);aspect-ratio:210/297;border-radius:10px;border:1.5px solid var(--border);overflow:hidden;box-shadow:var(--shadow);position:relative;display:flex;align-items:center;justify-content:center;padding:10% 12%;transition:background-color .12s ease}
+    .bg-preview-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;max-height:100%}
+    .bg-preview-cell{border:2px solid #1a1a1a;border-radius:3px;aspect-ratio:384/472;overflow:hidden;background:transparent}
+    .bg-preview-cell img{width:100%;height:100%;object-fit:cover;display:block;opacity:.92}
+    .bg-preview-placeholder{font-size:.65rem;color:var(--muted);text-align:center;padding:12px;line-height:1.4}
+    .finetune-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .finetune-field label.finetune-label-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.75rem;font-weight:500;color:var(--muted);margin-bottom:8px}
+    .finetune-field label.finetune-label-row .finetune-label-text{color:var(--muted)}
+    .finetune-num-wrap{display:flex;align-items:center;gap:4px;flex-shrink:0}
+    .finetune-num-input{width:64px;padding:6px 8px;border:1.5px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:.82rem;font-weight:600;font-family:inherit;font-variant-numeric:tabular-nums;text-align:right}
+    .finetune-num-input:focus{outline:none;border-color:var(--accent)}
+    .finetune-unit{font-size:.72rem;font-weight:600;color:var(--muted)}
+    .finetune-field input[type=range]{width:100%;accent-color:var(--accent)}
+    .btn-row{display:flex;gap:10px;margin-top:24px}
+    .btn-row-triple{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:stretch;margin-top:24px}
+    .btn-row-triple .btn-secondary,.btn-row-triple .btn-bg-open,.btn-row-triple .btn-primary{width:100%}
+    @media(max-width:520px){.btn-row-triple{grid-template-columns:1fr;}}
+    .btn-bg-open{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px 12px;border-radius:10px;border:1.5px solid var(--border);background:var(--bg2);color:var(--text);font-size:.88rem;font-weight:600;font-family:inherit;cursor:pointer;transition:all .15s;min-height:48px}
+    .btn-bg-open:hover{border-color:var(--accent);background:var(--accent-light);color:var(--accent)}
+    .btn-bg-open-inner{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
+    .btn-bg-swatch{width:14px;height:14px;border-radius:50%;border:1.5px solid rgba(0,0,0,.15);flex-shrink:0;background:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.4)}
+    .bg-color-modal{z-index:115}
+    .bg-modal-box .bg-section{max-height:min(65vh,560px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+    .btn-primary{flex:1;padding:14px;border:none;border-radius:10px;background:var(--accent);color:#fff;font-size:.95rem;font-weight:600;font-family:inherit;cursor:pointer;transition:background .15s,transform .1s}
+    .btn-primary:hover{background:var(--accent-hover)}
+    .btn-primary:active{transform:scale(.985)}
+    .btn-primary:disabled{opacity:.4;cursor:not-allowed;transform:none}
+    .btn-secondary{padding:14px 24px;border-radius:10px;border:1.5px solid var(--border);background:var(--card);color:var(--text);font-size:.95rem;font-weight:500;font-family:inherit;cursor:pointer;transition:all .15s}
+    .btn-secondary:hover{border-color:var(--accent);color:var(--accent)}
+    .progress-wrap{background:var(--card);border:1.5px solid var(--border);border-radius:14px;padding:32px;text-align:center;margin-bottom:20px}
+    .progress-bar-track{width:100%;height:6px;border-radius:3px;background:var(--bg2);margin:20px 0 16px;overflow:hidden}
+    .progress-bar-fill{height:100%;border-radius:3px;background:var(--accent);width:0%;transition:width .4s ease}
+    .progress-msg{font-size:.88rem;color:var(--muted);min-height:1.4em}
+    .result-wrap{display:none;background:var(--card);border:1.5px solid var(--border);border-radius:14px;padding:32px;text-align:center;animation:resultPop .4s ease}
+    @keyframes resultPop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+    .result-check{width:48px;height:48px;border-radius:50%;background:var(--green-bg);display:flex;align-items:center;justify-content:center;margin:0 auto 16px}
+    .result-check svg{width:24px;height:24px;color:var(--green)}
+    .result-title{font-size:1.2rem;font-weight:700;margin-bottom:6px}
+    .result-sub{font-size:.88rem;color:var(--muted);margin-bottom:24px}
+    .download-btn{display:inline-flex;align-items:center;gap:8px;padding:14px 32px;border-radius:10px;background:var(--accent);color:#fff;font-size:.95rem;font-weight:600;font-family:inherit;border:none;cursor:pointer;transition:background .15s,transform .1s}
+    .download-btn:hover{background:var(--accent-hover)}
+    .download-btn:active{transform:scale(.985)}
+    .download-btn svg{width:18px;height:18px}
+    .new-sheet-btn{display:block;margin:14px auto 0;background:none;border:none;color:var(--muted);font-size:.85rem;font-weight:500;font-family:inherit;cursor:pointer;transition:color .15s}
+    .new-sheet-btn:hover{color:var(--accent)}
+    #pdfPreview{width:100%;height:400px;border-radius:10px;border:1.5px solid var(--border);margin-top:20px;display:none}
+    .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;display:none;align-items:center;justify-content:center;padding:20px}
+    .modal-overlay.open{display:flex}
+    .modal-box{background:var(--card);border:1.5px solid var(--border);border-radius:16px;padding:24px;max-width:500px;width:100%;max-height:90vh;overflow:auto}
+    .modal-title{font-size:1rem;font-weight:700;margin-bottom:16px}
+    .modal-img-wrap{max-height:360px;overflow:hidden;border-radius:8px}
+    .modal-actions{display:flex;gap:10px;margin-top:16px;justify-content:flex-end}
+    .feedback-trigger{position:fixed;bottom:24px;right:24px;width:44px;height:44px;border-radius:10px;background:var(--card);border:1.5px solid var(--border);color:var(--muted);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;z-index:50}
+    .feedback-trigger:hover{border-color:var(--accent);color:var(--accent)}
+    .feedback-trigger svg{width:18px;height:18px}
+    .feedback-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:200;padding:20px}
+    .feedback-modal.open{display:flex}
+    .feedback-box{background:var(--card);border:1.5px solid var(--border);border-radius:16px;padding:28px;max-width:420px;width:100%;position:relative}
+    .feedback-title{font-size:1.1rem;font-weight:700;margin-bottom:18px}
+    .close-x{position:absolute;top:16px;right:18px;background:none;border:none;color:var(--muted);font-size:1.3rem;cursor:pointer;line-height:1;transition:color .15s}
+    .close-x:hover{color:var(--text)}
+    .fb-field{margin-bottom:14px}
+    .fb-field input,.fb-field textarea{width:100%;padding:11px 14px;background:var(--bg);border:1.5px solid var(--border);border-radius:8px;color:var(--text);font-size:.88rem;font-family:inherit;outline:none;resize:vertical;transition:border-color .2s}
+    .fb-field input:focus,.fb-field textarea:focus{border-color:var(--accent)}
+    .fb-field input::placeholder,.fb-field textarea::placeholder{color:var(--muted)}
+    .fb-submit{width:100%;padding:12px;border:none;border-radius:8px;background:var(--accent);color:#fff;font-size:.9rem;font-weight:600;font-family:inherit;cursor:pointer;transition:background .15s}
+    .fb-submit:hover{background:var(--accent-hover)}
+    .fb-submit:disabled{opacity:.4;cursor:not-allowed}
+    .toast{position:fixed;bottom:24px;left:24px;padding:12px 18px;border-radius:10px;font-size:.85rem;font-weight:500;background:var(--card);border:1.5px solid var(--border);color:var(--text);box-shadow:var(--shadow);transform:translateY(120%);transition:transform .35s cubic-bezier(.34,1.56,.64,1);z-index:300;max-width:340px;display:flex;align-items:center;gap:10px}
+    .toast.show{transform:translateY(0)}
+    .toast .toast-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+    .toast.error .toast-dot{background:var(--red)}
+    .toast.success .toast-dot{background:var(--green)}
+    footer{text-align:center;padding:28px 20px;border-top:1.5px solid var(--border);transition:border-color .3s}
+    .footer-copy{color:var(--muted);font-size:.78rem}
+    @media(max-width:600px){main{padding:28px 16px 80px}.step-title{font-size:1.35rem}.thumb-grid{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}.finetune-grid{grid-template-columns:1fr}.btn-row{flex-direction:column}.row-actions{flex-direction:column;gap:4px}.photo-row{flex-wrap:wrap}.bg-rgb-numbers{flex-direction:column}.bg-rgb-field{max-width:100%}.bg-rgb-field input[type=number]{max-width:100%}}
+  </style>
+</head><body>
+  <header class="site-header" id="siteHeader">
+    <a href="/" class="logo">
+      <div class="logo-mark">
+        <img src="{{ url_for('static', filename='logo.png') }}" alt="erys labs"/>
+      </div>
+      <span class="logo-text">pro photo</span>
+    </a>
+    <div class="header-actions header-user">
+      {% if current_account_email %}
+      <span class="header-email" title="{{ current_account_email }}">{{ current_account_email }}</span>
+      <form method="POST" action="{{ url_for('auth_logout') }}" style="margin:0">
+        <button type="submit" class="logout-inline">Log out</button>
+      </form>
+      {% endif %}
+      <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+        <svg id="iconSun" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" stroke-width="2"/><path stroke-linecap="round" stroke-width="2" d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72l1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+        <svg id="iconMoon" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="display:none"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="stepper">
+      <div class="step-dot active" data-step="0"></div>
+      <div class="step-line" data-line="0"></div>
+      <div class="step-dot" data-step="1"></div>
+      <div class="step-line" data-line="1"></div>
+      <div class="step-dot" data-step="2"></div>
+    </div>
+
+    <!-- STEP 1 -->
+    <div class="step-panel active" id="step0">
+      <h1 class="step-title">Drop your photos here</h1>
+      <p class="step-desc">Add one or more photos to build your passport sheet. We handle the rest.</p>
+      <div class="drop-zone" id="dropZone">
+        <input type="file" id="imageInput" accept="image/*" multiple/>
+        <div class="drop-icon">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 16V4m0 0L8 8m4-4l4 4M4 20h16"/></svg>
+        </div>
+        <p class="drop-text">Drag and drop or browse</p>
+        <p class="drop-hint">JPG, PNG, WEBP up to 10MB</p>
+        <button class="browse-btn" onclick="document.getElementById('imageInput').click();event.stopPropagation();">Choose files</button>
+      </div>
+      <div class="thumb-grid" id="thumbGrid"></div>
+      <div class="btn-row" id="step0Btns" style="display:none">
+        <button class="btn-primary" id="toStep1Btn">Continue</button>
+      </div>
+    </div>
+
+    <!-- STEP 2 -->
+    <div class="step-panel" id="step1">
+      <h1 class="step-title">Adjust your photos</h1>
+      <p class="step-desc">Crop each photo and set copies. Use <strong>Background Color</strong> (center button) to set the PDF backdrop.</p>
+      <h2 class="photos-block-title">Your photos</h2>
+      <div id="photoRows"></div>
+      <button class="finetune-toggle" id="finetuneBtn">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+        Fine-tune dimensions
+      </button>
+      <div class="finetune-panel" id="finetunePanel">
+        <div class="finetune-grid">
+          <div class="finetune-field">
+            <label class="finetune-label-row" for="widthNum">
+              <span class="finetune-label-text">Width</span>
+              <span class="finetune-num-wrap">
+                <input type="number" class="finetune-num-input" id="widthNum" min="200" max="600" step="1" value="390" inputmode="numeric" aria-label="Width in pixels"/>
+                <span class="finetune-unit">px</span>
+              </span>
+            </label>
+            <input type="range" id="width" min="200" max="600" value="390" aria-label="Width slider"/>
+          </div>
+          <div class="finetune-field">
+            <label class="finetune-label-row" for="heightNum">
+              <span class="finetune-label-text">Height</span>
+              <span class="finetune-num-wrap">
+                <input type="number" class="finetune-num-input" id="heightNum" min="200" max="700" step="1" value="480" inputmode="numeric" aria-label="Height in pixels"/>
+                <span class="finetune-unit">px</span>
+              </span>
+            </label>
+            <input type="range" id="height" min="200" max="700" value="480" aria-label="Height slider"/>
+          </div>
+          <div class="finetune-field">
+            <label class="finetune-label-row" for="spacingNum">
+              <span class="finetune-label-text">Spacing</span>
+              <span class="finetune-num-wrap">
+                <input type="number" class="finetune-num-input" id="spacingNum" min="0" max="40" step="1" value="10" inputmode="numeric" aria-label="Spacing in pixels"/>
+                <span class="finetune-unit">px</span>
+              </span>
+            </label>
+            <input type="range" id="spacing" min="0" max="40" value="10" aria-label="Spacing slider"/>
+          </div>
+          <div class="finetune-field">
+            <label class="finetune-label-row" for="borderNum">
+              <span class="finetune-label-text">Border</span>
+              <span class="finetune-num-wrap">
+                <input type="number" class="finetune-num-input" id="borderNum" min="0" max="10" step="1" value="2" inputmode="numeric" aria-label="Border in pixels"/>
+                <span class="finetune-unit">px</span>
+              </span>
+            </label>
+            <input type="range" id="border" min="0" max="10" value="2" aria-label="Border slider"/>
+          </div>
+        </div>
+      </div>
+      <div class="btn-row btn-row-triple" role="group" aria-label="Adjust step actions">
+        <button type="button" class="btn-secondary" id="backToStep0">Back</button>
+        <button type="button" class="btn-bg-open" id="openBgColorModal" title="Change photo background color">
+          <span class="btn-bg-open-inner">
+            <span class="btn-bg-swatch" id="bgToolbarSwatch" aria-hidden="true"></span>
+            <span aria-hidden="true">🎨</span>
+            <span>Background Color</span>
+          </span>
+        </button>
+        <button type="button" class="btn-primary" id="toStep2Btn">Generate sheet</button>
+      </div>
+    </div>
+
+    <!-- STEP 3 -->
+    <div class="step-panel" id="step2">
+      <div class="progress-wrap" id="progressWrap">
+        <h2 class="step-title" style="font-size:1.3rem">Building your sheet</h2>
+        <div class="progress-bar-track"><div class="progress-bar-fill" id="progressBar"></div></div>
+        <p class="progress-msg" id="progressMsg">Preparing images...</p>
+      </div>
+      <div class="result-wrap" id="resultWrap">
+        <div class="result-check">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+        </div>
+        <h2 class="result-title">Your sheet is ready</h2>
+        <p class="result-sub">Print-ready A4 at 300 DPI. Looking sharp.</p>
+        <button class="download-btn" id="downloadBtn">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2"/></svg>
+          Download PDF
+        </button>
+        <button class="new-sheet-btn" id="newSheetBtn">Make another sheet</button>
+      </div>
+      <embed id="pdfPreview" type="application/pdf"/>
+    </div>
+  </main>
+
+  <footer>
+    <p class="footer-copy">pro photo &middot; passport sheets made simple &middot; built by erys labs</p>
+  </footer>
+
+  <div class="modal-overlay bg-color-modal" id="bgColorModal" aria-hidden="true" role="dialog" aria-labelledby="bgColorModalTitle">
+    <div class="modal-box bg-modal-box" style="max-width:520px;padding:0;overflow:hidden">
+      <div style="padding:16px 44px 12px 18px;border-bottom:1px solid var(--border);position:relative">
+        <button type="button" class="close-x" id="closeBgColorModal" style="top:12px;right:12px" aria-label="Close">&times;</button>
+        <h3 class="modal-title" id="bgColorModalTitle" style="margin:0">Background color</h3>
+        <p style="font-size:.8rem;color:var(--muted);margin:6px 0 0;line-height:1.4">Passport-friendly presets, RGB sliders, and live preview on your photos.</p>
+      </div>
+      <div class="bg-section" id="bgSection" style="border:none;border-radius:0;border-left:none">
+        <div class="bg-subsection">
+          <h3 class="bg-subsection-title">Preset colors</h3>
+          <p class="bg-subsection-desc">White, light blue, and gray — common for passport studio shots.</p>
+          <div class="bg-preset-grid" id="bgPresets">
+            <button type="button" class="bg-preset active" data-default="true" data-r="255" data-g="255" data-b="255" title="White">
+              <span class="bg-preset-swatch" style="background:#fff"></span>
+              <span class="bg-preset-name">White</span>
+              <span class="bg-preset-badge">Passport friendly</span>
+            </button>
+            <button type="button" class="bg-preset" data-r="214" data-g="232" data-b="248" title="Light blue">
+              <span class="bg-preset-swatch" style="background:rgb(214,232,248)"></span>
+              <span class="bg-preset-name">Light blue</span>
+              <span class="bg-preset-badge">Passport friendly</span>
+            </button>
+            <button type="button" class="bg-preset" data-r="211" data-g="211" data-b="211" title="Gray">
+              <span class="bg-preset-swatch" style="background:rgb(211,211,211)"></span>
+              <span class="bg-preset-name">Gray</span>
+              <span class="bg-preset-badge">Passport friendly</span>
+            </button>
+          </div>
+        </div>
+        <div class="bg-subsection bg-custom-wrap" id="bgCustomSection">
+          <h3 class="bg-subsection-title">Custom (RGB)</h3>
+          <p class="bg-subsection-desc">Color picker or sliders for precise values.</p>
+          <div class="bg-custom-picker-row">
+            <div class="bg-color-wrap">
+              <label for="bgColorPicker">Color picker</label>
+              <input type="color" id="bgColorPicker" value="#ffffff" class="bg-color-input" title="Choose a custom color"/>
+            </div>
+            <span class="bg-hex-display" id="bgHexDisplay" aria-live="polite">#FFFFFF</span>
+          </div>
+          <div class="bg-rgb-sliders">
+            <div class="bg-slider-field">
+              <label>Red <span id="bgSliderRVal">255</span></label>
+              <input type="range" id="bgSliderR" min="0" max="255" value="255" aria-label="Red"/>
+            </div>
+            <div class="bg-slider-field">
+              <label>Green <span id="bgSliderGVal">255</span></label>
+              <input type="range" id="bgSliderG" min="0" max="255" value="255" aria-label="Green"/>
+            </div>
+            <div class="bg-slider-field">
+              <label>Blue <span id="bgSliderBVal">255</span></label>
+              <input type="range" id="bgSliderB" min="0" max="255" value="255" aria-label="Blue"/>
+            </div>
+          </div>
+          <div class="bg-rgb-numbers" id="bgRgbGroup">
+            <div class="bg-rgb-field"><label for="bgR">R</label><input type="number" id="bgR" min="0" max="255" value="255" autocomplete="off"/></div>
+            <div class="bg-rgb-field"><label for="bgG">G</label><input type="number" id="bgG" min="0" max="255" value="255" autocomplete="off"/></div>
+            <div class="bg-rgb-field"><label for="bgB">B</label><input type="number" id="bgB" min="0" max="255" value="255" autocomplete="off"/></div>
+          </div>
+          <button type="button" class="bg-reset-btn" id="bgResetBtn" title="Restore white">Reset to white</button>
+        </div>
+        <div class="bg-subsection">
+          <h3 class="bg-subsection-title">Live preview</h3>
+          <p class="bg-subsection-desc">Background updates in real time. Add photos on the previous step to see thumbnails.</p>
+          <div class="bg-preview-wrap">
+            <div class="bg-preview-sheet" id="bgPreviewSheet" style="background:rgb(255,255,255)">
+              <div class="bg-preview-grid" id="bgPreviewGrid">
+                <div class="bg-preview-placeholder">Thumbnails appear when photos are added.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:10px;background:var(--bg)">
+        <button type="button" class="btn-primary" id="doneBgColorModal" style="padding:12px 24px;flex:0 0 auto">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="cropperModal">
+    <div class="modal-box">
+      <h3 class="modal-title">Crop photo</h3>
+      <div class="modal-img-wrap">
+        <img id="cropModalImage" src="" style="max-width:100%;display:block"/>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="cancelCropBtn">Cancel</button>
+        <button class="btn-primary" id="confirmCropBtn" style="flex:0 0 auto;padding:12px 24px">Crop & save</button>
+      </div>
+    </div>
+  </div>
+
+  <button class="feedback-trigger" id="feedbackTrigger" title="Send feedback">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+  </button>
+  <div class="feedback-modal" id="feedbackModal">
+    <div class="feedback-box">
+      <button class="close-x" id="closeFeedback">&times;</button>
+      <h2 class="feedback-title">Send us a note</h2>
+      <form id="feedbackForm">
+        <div class="fb-field"><input type="text" name="contact" placeholder="Your email or phone" required/></div>
+        <div class="fb-field"><textarea name="message" placeholder="What's on your mind?" required rows="3"></textarea></div>
+        <button type="submit" class="fb-submit">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"><span class="toast-dot"></span><span id="toastMsg"></span></div>
+  <script>
+    try {
+      if (typeof emailjs !== 'undefined') emailjs.init("XJqjmVHK4ISEX0Zam");
+    } catch (e) { console.warn('emailjs', e); }
+
+    let photos = [];
+    let nextId = 0;
+    let currentStep = 0;
+    let activeCropper = null;
+    let pendingCropId = null;
+    let pdfBlobUrl = null;
+
+    const $ = id => document.getElementById(id);
+    const dropZone = $('dropZone');
+    const imageInput = $('imageInput');
+    const thumbGrid = $('thumbGrid');
+    const step0Btns = $('step0Btns');
+    const photoRows = $('photoRows');
+    const progressBar = $('progressBar');
+    const progressMsg = $('progressMsg');
+    const progressWrap = $('progressWrap');
+    const resultWrap = $('resultWrap');
+    const pdfPreview = $('pdfPreview');
+    const toast = $('toast');
+    const toastMsg = $('toastMsg');
+
+    function clampByte(n) {
+      n = parseInt(n, 10);
+      if (isNaN(n)) return 0;
+      return Math.max(0, Math.min(255, n));
+    }
+    function rgbToHex(r, g, b) {
+      return '#' + [r, g, b].map(function(x) {
+        var h = clampByte(x).toString(16);
+        return h.length === 1 ? '0' + h : h;
+      }).join('');
+    }
+    function parseHexColor(hex) {
+      var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+      if (!m) return { r: 255, g: 255, b: 255 };
+      return { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) };
+    }
+    var BG_STORAGE_KEY = 'passport_sheet_bg_rgb';
+
+    function readBgRgb() {
+      var rEl = $('bgR'), gEl = $('bgG'), bEl = $('bgB');
+      if (!rEl || !gEl || !bEl) return { r: 255, g: 255, b: 255 };
+      return {
+        r: clampByte(rEl.value),
+        g: clampByte(gEl.value),
+        b: clampByte(bEl.value)
+      };
+    }
+    function saveBgPreference() {
+      try {
+        var o = readBgRgb();
+        localStorage.setItem(BG_STORAGE_KEY, JSON.stringify(o));
+      } catch (e) {}
+    }
+    function syncPresetSelectionFromRgb() {
+      var o = readBgRgb();
+      var matched = false;
+      document.querySelectorAll('#bgPresets .bg-preset').forEach(function(btn) {
+        var pr = clampByte(btn.dataset.r);
+        var pg = clampByte(btn.dataset.g);
+        var pb = clampByte(btn.dataset.b);
+        var isMatch = pr === o.r && pg === o.g && pb === o.b;
+        btn.classList.toggle('active', isMatch);
+        if (isMatch) matched = true;
+      });
+      var cw = $('bgCustomSection');
+      if (cw) cw.classList.toggle('bg-custom-active', !matched);
+    }
+    function applyBgRgb(r, g, b, keepPresetHighlight) {
+      if (!$('bgR')) return;
+      r = clampByte(r); g = clampByte(g); b = clampByte(b);
+      $('bgR').value = r;
+      $('bgG').value = g;
+      $('bgB').value = b;
+      var sr = $('bgSliderR'), sg = $('bgSliderG'), sb = $('bgSliderB');
+      if (sr && sg && sb) {
+        sr.value = r; sg.value = g; sb.value = b;
+        var srv = $('bgSliderRVal'), sgv = $('bgSliderGVal'), sbv = $('bgSliderBVal');
+        if (srv) srv.textContent = r;
+        if (sgv) sgv.textContent = g;
+        if (sbv) sbv.textContent = b;
+      }
+      var hex = rgbToHex(r, g, b);
+      var cp = $('bgColorPicker');
+      if (cp) cp.value = hex;
+      var hd = $('bgHexDisplay');
+      if (hd) hd.textContent = hex.toUpperCase();
+      var sheet = $('bgPreviewSheet');
+      if (sheet) sheet.style.background = 'rgb(' + r + ',' + g + ',' + b + ')';
+      var tsw = $('bgToolbarSwatch');
+      if (tsw) tsw.style.backgroundColor = 'rgb(' + r + ',' + g + ',' + b + ')';
+      if (!keepPresetHighlight) {
+        document.querySelectorAll('#bgPresets .bg-preset').forEach(function(btn) { btn.classList.remove('active'); });
+      }
+      syncPresetSelectionFromRgb();
+      saveBgPreference();
+    }
+    function updateBgPreviewThumbs() {
+      var grid = $('bgPreviewGrid');
+      if (!photos.length) {
+        grid.innerHTML = '<div class="bg-preview-placeholder">Add photos on the upload step to see thumbnails here.</div>';
+        return;
+      }
+      grid.innerHTML = '';
+      var n = Math.min(2, photos.length);
+      grid.style.gridTemplateColumns = n === 1 ? '1fr' : '1fr 1fr';
+      for (var i = 0; i < n; i++) {
+        var cell = document.createElement('div');
+        cell.className = 'bg-preview-cell';
+        var img = document.createElement('img');
+        img.src = photos[i].previewUrl;
+        img.alt = '';
+        cell.appendChild(img);
+        grid.appendChild(cell);
+      }
+    }
+
+    (function bindBgControls() {
+      var presets = $('bgPresets');
+      if (presets) {
+        presets.addEventListener('click', function(e) {
+          var btn = e.target.closest('.bg-preset');
+          if (!btn) return;
+          applyBgRgb(clampByte(btn.dataset.r), clampByte(btn.dataset.g), clampByte(btn.dataset.b), true);
+        });
+      }
+      var cp = $('bgColorPicker');
+      if (cp) {
+        cp.addEventListener('input', function() {
+          var c = parseHexColor(cp.value);
+          applyBgRgb(c.r, c.g, c.b, false);
+        });
+      }
+      ['bgR', 'bgG', 'bgB'].forEach(function(id) {
+        var el = $(id);
+        if (el) el.addEventListener('input', function() {
+          var o = readBgRgb();
+          applyBgRgb(o.r, o.g, o.b, false);
+        });
+      });
+      ['bgSliderR', 'bgSliderG', 'bgSliderB'].forEach(function(id) {
+        var el = $(id);
+        if (el) el.addEventListener('input', function() {
+          applyBgRgb(
+            clampByte($('bgSliderR').value),
+            clampByte($('bgSliderG').value),
+            clampByte($('bgSliderB').value),
+            false
+          );
+        });
+      });
+      var rb = $('bgResetBtn');
+      if (rb) rb.addEventListener('click', function() { applyBgRgb(255, 255, 255, true); });
+    })();
+    (function loadBgPreference() {
+      try {
+        if (!$('bgR')) return;
+        var raw = localStorage.getItem(BG_STORAGE_KEY);
+        if (raw) {
+          var j = JSON.parse(raw);
+          if (j && typeof j.r === 'number' && typeof j.g === 'number' && typeof j.b === 'number') {
+            applyBgRgb(j.r, j.g, j.b, false);
+            return;
+          }
+        }
+      } catch (e) {}
+      applyBgRgb(255, 255, 255, true);
+    })();
+
+    function openBgColorModalFn() {
+      var m = $('bgColorModal');
+      if (!m) return;
+      m.classList.add('open');
+      m.setAttribute('aria-hidden', 'false');
+      updateBgPreviewThumbs();
+    }
+    function closeBgColorModalFn() {
+      var m = $('bgColorModal');
+      if (!m) return;
+      m.classList.remove('open');
+      m.setAttribute('aria-hidden', 'true');
+    }
+    var obg = $('openBgColorModal');
+    if (obg) obg.addEventListener('click', openBgColorModalFn);
+    var cbg = $('closeBgColorModal');
+    if (cbg) cbg.addEventListener('click', closeBgColorModalFn);
+    var dbg = $('doneBgColorModal');
+    if (dbg) dbg.addEventListener('click', closeBgColorModalFn);
+    var bgModalEl = $('bgColorModal');
+    if (bgModalEl) {
+      bgModalEl.addEventListener('click', function(e) {
+        if (e.target === bgModalEl) closeBgColorModalFn();
+      });
+    }
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape' && bgModalEl && bgModalEl.classList.contains('open')) closeBgColorModalFn();
+    });
+
+    function setTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      localStorage.setItem('theme', theme);
+      $('iconSun').style.display = theme === 'dark' ? 'none' : 'block';
+      $('iconMoon').style.display = theme === 'dark' ? 'block' : 'none';
+    }
+    $('themeToggle').addEventListener('click', function() {
+      var current = localStorage.getItem('theme') || 'light';
+      setTheme(current === 'light' ? 'dark' : 'light');
+    });
+    setTheme(localStorage.getItem('theme') || 'light');
+
+    function showToast(msg, type) {
+      toastMsg.textContent = msg;
+      toast.className = 'toast ' + type;
+      void toast.offsetWidth;
+      toast.classList.add('show');
+      setTimeout(function() { toast.classList.remove('show'); }, 3500);
+    }
+
+    function goToStep(step) {
+      currentStep = step;
+      document.querySelectorAll('.step-panel').forEach(function(p, i) {
+        p.classList.toggle('active', i === step);
+      });
+      document.querySelectorAll('.step-dot').forEach(function(d, i) {
+        d.classList.remove('active', 'done');
+        if (i < step) d.classList.add('done');
+        else if (i === step) d.classList.add('active');
+      });
+      document.querySelectorAll('.step-line').forEach(function(l, i) {
+        l.classList.toggle('done', i < step);
+      });
+    }
+
+    function renderThumbs() {
+      thumbGrid.innerHTML = '';
+      photos.forEach(function(photo) {
+        var div = document.createElement('div');
+        div.className = 'thumb-item';
+        div.innerHTML = '<img src="' + photo.previewUrl + '" alt=""/><button class="thumb-remove" data-id="' + photo.id + '">&times;</button>';
+        thumbGrid.appendChild(div);
+      });
+      if (photos.length > 0) {
+        var addBtn = document.createElement('button');
+        addBtn.className = 'add-more-thumb';
+        addBtn.textContent = '+';
+        addBtn.addEventListener('click', function() { imageInput.click(); });
+        thumbGrid.appendChild(addBtn);
+      }
+      step0Btns.style.display = photos.length > 0 ? 'flex' : 'none';
+      updateBgPreviewThumbs();
+      thumbGrid.querySelectorAll('.thumb-remove').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          photos = photos.filter(function(p) { return p.id !== parseInt(e.target.dataset.id); });
+          renderThumbs();
+        });
+      });
+    }
+
+    function addFiles(files) {
+      var validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+      var added = 0;
+      Array.from(files).forEach(function(file) {
+        if (validTypes.indexOf(file.type) === -1) return;
+        photos.push({
+          id: nextId++, originalFile: file, croppedFile: null,
+          previewUrl: URL.createObjectURL(file), copies: 6
+        });
+        added++;
+      });
+      if (added === 0) showToast("Upload valid images (JPG, PNG, WEBP).", "error");
+      renderThumbs();
+    }
+
+    dropZone.addEventListener('click', function() { imageInput.click(); });
+    dropZone.addEventListener('dragover', function(e) { e.preventDefault(); dropZone.classList.add('drag-over'); });
+    dropZone.addEventListener('dragleave', function() { dropZone.classList.remove('drag-over'); });
+    dropZone.addEventListener('drop', function(e) { e.preventDefault(); dropZone.classList.remove('drag-over'); addFiles(e.dataTransfer.files); });
+    imageInput.addEventListener('change', function() { addFiles(imageInput.files); imageInput.value = ''; });
+
+    $('toStep1Btn').addEventListener('click', function() {
+      if (photos.length === 0) { showToast("Add at least one photo.", "error"); return; }
+      renderPhotoRows();
+      goToStep(1);
+    });
+
+    function renderPhotoRows() {
+      photoRows.innerHTML = '';
+      photos.forEach(function(photo) {
+        var row = document.createElement('div');
+        row.className = 'photo-row';
+        var statusClass = photo.croppedFile ? 'cropped' : 'raw';
+        var statusText = photo.croppedFile ? 'Cropped' : 'Original';
+        row.innerHTML =
+          '<img src="' + photo.previewUrl + '" alt=""/>' +
+          '<div class="photo-row-info">' +
+            '<div class="photo-row-name">' + photo.originalFile.name + '</div>' +
+            '<div class="photo-row-status"><span class="dot ' + statusClass + '"></span>' + statusText + '</div>' +
+          '</div>' +
+          '<div class="copies-stepper">' +
+            '<button data-id="' + photo.id + '" data-dir="-1">&minus;</button>' +
+            '<span>' + photo.copies + '</span>' +
+            '<button data-id="' + photo.id + '" data-dir="1">+</button>' +
+          '</div>' +
+          '<div class="row-actions">' +
+            '<button class="row-action crop" data-id="' + photo.id + '">Crop</button>' +
+            '<button class="row-action del" data-id="' + photo.id + '">Remove</button>' +
+          '</div>';
+        photoRows.appendChild(row);
+      });
+      photoRows.querySelectorAll('.copies-stepper button').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var photo = photos.find(function(p) { return p.id === parseInt(btn.dataset.id); });
+          if (!photo) return;
+          photo.copies = Math.max(1, Math.min(54, photo.copies + parseInt(btn.dataset.dir)));
+          renderPhotoRows();
+        });
+      });
+      photoRows.querySelectorAll('.row-action.crop').forEach(function(btn) {
+        btn.addEventListener('click', function() { openCropper(parseInt(btn.dataset.id)); });
+      });
+      photoRows.querySelectorAll('.row-action.del').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          photos = photos.filter(function(p) { return p.id !== parseInt(btn.dataset.id); });
+          if (photos.length === 0) goToStep(0);
+          else renderPhotoRows();
+          renderThumbs();
+        });
+      });
+      updateBgPreviewThumbs();
+    }
+
+    function clampFinetune(v, min, max) {
+      v = parseInt(v, 10);
+      if (isNaN(v)) return min;
+      return Math.max(min, Math.min(max, v));
+    }
+    [
+      { slider: 'width', num: 'widthNum', min: 200, max: 600 },
+      { slider: 'height', num: 'heightNum', min: 200, max: 700 },
+      { slider: 'spacing', num: 'spacingNum', min: 0, max: 40 },
+      { slider: 'border', num: 'borderNum', min: 0, max: 10 }
+    ].forEach(function(p) {
+      var sEl = $(p.slider);
+      var nEl = $(p.num);
+      if (!sEl || !nEl) return;
+      sEl.addEventListener('input', function() { nEl.value = sEl.value; });
+      nEl.addEventListener('input', function() {
+        var v = parseInt(nEl.value, 10);
+        if (!isNaN(v) && v >= p.min && v <= p.max) sEl.value = v;
+      });
+      function commitNumber() {
+        var v = clampFinetune(nEl.value, p.min, p.max);
+        nEl.value = v;
+        sEl.value = v;
+      }
+      nEl.addEventListener('change', commitNumber);
+      nEl.addEventListener('blur', commitNumber);
+    });
+
+    $('finetuneBtn').addEventListener('click', function() {
+      $('finetuneBtn').classList.toggle('open');
+      $('finetunePanel').classList.toggle('open');
+    });
+
+    $('backToStep0').addEventListener('click', function() { goToStep(0); });
+
+    function openCropper(id) {
+      var photo = photos.find(function(p) { return p.id === id; });
+      if (!photo) return;
+      pendingCropId = id;
+      $('cropModalImage').src = photo.previewUrl;
+      $('cropperModal').classList.add('open');
+      if (activeCropper) activeCropper.destroy();
+      activeCropper = new Cropper($('cropModalImage'), {
+        aspectRatio: 384 / 472, viewMode: 1, dragMode: 'move', autoCropArea: 1
+      });
+    }
+
+    $('confirmCropBtn').addEventListener('click', function() {
+      if (!activeCropper || pendingCropId === null) return;
+      var canvas = activeCropper.getCroppedCanvas({ width: 400, height: 480 });
+      canvas.toBlob(function(blob) {
+        var photo = photos.find(function(p) { return p.id === pendingCropId; });
+        if (!photo) return;
+        photo.croppedFile = new File([blob], 'cropped-' + photo.originalFile.name, { type: 'image/png' });
+        photo.previewUrl = URL.createObjectURL(blob);
+        activeCropper.destroy(); activeCropper = null; pendingCropId = null;
+        $('cropperModal').classList.remove('open');
+        renderPhotoRows(); renderThumbs();
+        showToast("Photo cropped.", "success");
+      }, 'image/png');
+    });
+
+    $('cancelCropBtn').addEventListener('click', function() {
+      if (activeCropper) { activeCropper.destroy(); activeCropper = null; }
+      pendingCropId = null;
+      $('cropperModal').classList.remove('open');
+    });
+
+    var statusMessages = [
+      "Preparing images...",
+      "Removing backgrounds...",
+      "Enhancing quality...",
+      "Making you look sharp...",
+      "Building the layout...",
+      "Almost there..."
+    ];
+
+    $('toStep2Btn').addEventListener('click', function() {
+      if (photos.length === 0) { showToast("Add at least one photo.", "error"); return; }
+      goToStep(2);
+      startGeneration();
+    });
+
+    function startGeneration() {
+      progressWrap.style.display = 'block';
+      resultWrap.style.display = 'none';
+      pdfPreview.style.display = 'none';
+      progressBar.style.width = '0%';
+
+      var msgIdx = 0;
+      var msgInterval = setInterval(function() {
+        msgIdx = Math.min(msgIdx + 1, statusMessages.length - 1);
+        progressMsg.textContent = statusMessages[msgIdx];
+      }, 3000);
+
+      var progress = 0;
+      var progressInterval = setInterval(function() {
+        progress = Math.min(progress + Math.random() * 12, 85);
+        progressBar.style.width = progress + '%';
+      }, 800);
+
+      var formData = new FormData();
+      photos.forEach(function(photo, i) {
+        formData.append('image_' + i, photo.croppedFile || photo.originalFile);
+        formData.append('copies_' + i, photo.copies);
+      });
+      formData.append('width', $('width').value);
+      formData.append('height', $('height').value);
+      formData.append('spacing', $('spacing').value);
+      formData.append('border', $('border').value);
+      var bg = readBgRgb();
+      formData.append('bg_r', bg.r);
+      formData.append('bg_g', bg.g);
+      formData.append('bg_b', bg.b);
+
+      fetch('/process', { method: 'POST', body: formData, credentials: 'same-origin' })
+        .then(function(response) {
+          if (response.status === 401 || response.status === 403) {
+            showToast("Session expired. Sign in again.", "error");
+            setTimeout(function() {
+              window.location.href = '/auth/login?next=' + encodeURIComponent('/');
+            }, 900);
+            return null;
+          }
+          if (response.status === 429) { showToast("Daily quota exceeded. Try later.", "error"); return null; }
+          if (response.status === 410) { showToast("Could not detect face in one of the images.", "error"); return null; }
+          if (response.status === 500) {
+            return response.json().then(function(data) {
+              showToast(data.error || "Something went wrong.", "error"); return null;
+            }).catch(function() { showToast("Something went wrong.", "error"); return null; });
+          }
+          if (!response.ok) throw new Error("Processing failed.");
+          var ct = (response.headers.get('content-type') || '').toLowerCase();
+          if (ct.indexOf('application/pdf') === -1 && ct.indexOf('pdf') === -1) {
+            showToast("Unexpected response. Try signing in again.", "error");
+            setTimeout(function() {
+              window.location.href = '/auth/login?next=' + encodeURIComponent('/');
+            }, 900);
+            return null;
+          }
+          return response.blob();
+        })
+        .then(function(blob) {
+          clearInterval(msgInterval);
+          clearInterval(progressInterval);
+          progressBar.style.width = '100%';
+          if (!blob) { setTimeout(function() { goToStep(1); }, 1500); return; }
+          pdfBlobUrl = URL.createObjectURL(blob);
+          setTimeout(function() {
+            progressWrap.style.display = 'none';
+            resultWrap.style.display = 'block';
+            pdfPreview.src = pdfBlobUrl;
+            pdfPreview.style.display = 'block';
+          }, 600);
+        })
+        .catch(function(err) {
+          clearInterval(msgInterval);
+          clearInterval(progressInterval);
+          console.error(err);
+          showToast("Processing failed. Try again.", "error");
+          setTimeout(function() { goToStep(1); }, 1500);
+        });
+    }
+
+    $('downloadBtn').addEventListener('click', function() {
+      if (!pdfBlobUrl) return;
+      var a = document.createElement('a');
+      a.href = pdfBlobUrl; a.download = 'passport-sheet.pdf'; a.click();
+    });
+
+    $('newSheetBtn').addEventListener('click', function() {
+      photos = []; nextId = 0; pdfBlobUrl = null;
+      renderThumbs(); goToStep(0);
+    });
+
+    $('feedbackTrigger').addEventListener('click', function() { $('feedbackModal').classList.add('open'); });
+    $('closeFeedback').addEventListener('click', function() { $('feedbackModal').classList.remove('open'); });
+    $('feedbackForm').addEventListener('submit', function(e) {
+      e.preventDefault();
+      var form = $('feedbackForm');
+      var contact = form.contact.value.trim();
+      var message = form.message.value.trim();
+      if (!contact || !message) { showToast("Fill out all fields.", "error"); return; }
+      var btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true; btn.textContent = 'Sending...';
+      if (typeof emailjs === 'undefined') {
+        showToast("Feedback unavailable offline.", "error");
+        btn.disabled = false; btn.textContent = 'Send';
+        return;
+      }
+      emailjs.send("service_aoewzsq", "template_hbw13lt", {
+        contact: contact, message: message, user_agent: navigator.userAgent, time: new Date().toLocaleString()
+      }).then(function() {
+        showToast("Thanks for your feedback!", "success");
+        $('feedbackModal').classList.remove('open');
+        form.reset();
+      }).catch(function(err) {
+        console.error(err);
+        showToast("Couldn't send. Try again.", "error");
+      }).finally(function() { btn.disabled = false; btn.textContent = 'Send'; });
+    });
+  </script>
+</body>
+</html>

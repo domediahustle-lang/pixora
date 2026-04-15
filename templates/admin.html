@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Dashboard &middot; pro photo admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{
+      font-family:'DM Sans',system-ui,sans-serif;
+      background:#faf8f5;color:#1a1a2e;
+      min-height:100vh;display:flex;
+    }
+    /* Sidebar */
+    .sidebar{
+      width:240px;min-height:100vh;
+      background:#fff;
+      border-right:1.5px solid #eae8e4;
+      padding:28px 20px;
+      display:flex;flex-direction:column;
+      position:fixed;left:0;top:0;bottom:0;
+      z-index:20;
+    }
+    .sidebar-brand{
+      display:flex;align-items:center;gap:10px;
+      margin-bottom:36px;
+    }
+    .sidebar-brand img{
+      width:26px;height:26px;border-radius:5px;
+      object-fit:cover;
+    }
+    .sidebar-brand span{font-size:.9rem;font-weight:600;color:#64748b}
+    .nav-section{
+      font-size:.7rem;font-weight:600;
+      color:#94a3b8;letter-spacing:.08em;
+      text-transform:uppercase;
+      margin-bottom:10px;margin-top:8px;
+    }
+    .nav-link{
+      display:flex;align-items:center;gap:10px;
+      padding:10px 12px;border-radius:8px;
+      font-size:.88rem;font-weight:500;
+      color:#64748b;text-decoration:none;
+      transition:all .15s;margin-bottom:2px;
+    }
+    .nav-link:hover{background:#f5f3f0;color:#1a1a2e}
+    .nav-link.active{background:#eeebf5;color:#3730a3;font-weight:600}
+    .nav-link svg{width:18px;height:18px;flex-shrink:0}
+    .sidebar-footer{margin-top:auto;padding-top:20px;border-top:1px solid #eae8e4}
+    .logout-btn{
+      display:flex;align-items:center;gap:8px;
+      width:100%;padding:10px 12px;border-radius:8px;
+      border:none;background:none;
+      font-size:.85rem;font-weight:500;font-family:inherit;
+      color:#94a3b8;cursor:pointer;transition:all .15s;
+    }
+    .logout-btn:hover{background:#fef2f2;color:#b91c1c}
+    .logout-btn svg{width:18px;height:18px}
+
+    /* Main content */
+    .main{
+      margin-left:240px;flex:1;
+      padding:32px 40px;
+      max-width:1100px;
+    }
+    .page-title{
+      font-size:1.5rem;font-weight:700;
+      letter-spacing:-.025em;margin-bottom:4px;
+    }
+    .page-subtitle{
+      font-size:.88rem;color:#64748b;margin-bottom:28px;
+    }
+
+    /* Stat cards */
+    .stats-grid{
+      display:grid;
+      grid-template-columns:repeat(2,1fr);
+      gap:14px;margin-bottom:28px;
+    }
+    .stat-card{
+      background:#fff;border:1.5px solid #eae8e4;
+      border-radius:14px;padding:22px 24px;
+      position:relative;overflow:hidden;
+    }
+    .stat-card::after{
+      content:'';position:absolute;
+      top:0;right:0;width:60px;height:60px;
+      border-radius:0 0 0 40px;
+      opacity:.06;
+    }
+    .stat-card:nth-child(1)::after{background:#3730a3}
+    .stat-card:nth-child(2)::after{background:#059669}
+    .stat-card:nth-child(3)::after{background:#d97706}
+    .stat-card:nth-child(4)::after{background:#e85d4a}
+    .stat-label{
+      font-size:.78rem;font-weight:500;
+      color:#94a3b8;letter-spacing:.02em;
+      margin-bottom:8px;
+    }
+    .stat-value{
+      font-size:1.8rem;font-weight:700;
+      letter-spacing:-.03em;color:#1a1a2e;
+      font-family:'DM Mono','DM Sans',monospace;
+    }
+    .stat-sub{
+      font-size:.78rem;color:#94a3b8;margin-top:4px;
+    }
+
+    /* Chart section */
+    .section-title{
+      font-size:1.05rem;font-weight:600;
+      letter-spacing:-.02em;margin-bottom:16px;
+    }
+    .chart-wrap{
+      background:#fff;border:1.5px solid #eae8e4;
+      border-radius:14px;padding:24px;
+      margin-bottom:28px;
+    }
+    .chart-header{
+      display:flex;align-items:center;
+      justify-content:space-between;
+      margin-bottom:16px;
+    }
+    .chart-toggle{
+      display:flex;gap:4px;
+    }
+    .chart-toggle button{
+      padding:6px 14px;border-radius:6px;
+      border:1px solid #eae8e4;background:#fff;
+      font-size:.78rem;font-weight:500;font-family:inherit;
+      color:#64748b;cursor:pointer;transition:all .15s;
+    }
+    .chart-toggle button.active{
+      background:#3730a3;color:#fff;border-color:#3730a3;
+    }
+    .chart-toggle button:hover:not(.active){background:#f5f3f0}
+    #activityChart{max-height:200px}
+
+    /* Users table */
+    .table-wrap{
+      background:#fff;border:1.5px solid #eae8e4;
+      border-radius:14px;overflow:hidden;
+    }
+    .table-header{
+      display:flex;align-items:center;
+      justify-content:space-between;
+      padding:18px 24px 14px;
+    }
+    .table-header h3{font-size:1rem;font-weight:600;letter-spacing:-.01em}
+    .search-input{
+      padding:8px 14px;border:1.5px solid #eae8e4;
+      border-radius:8px;background:#faf8f5;
+      font-size:.85rem;font-family:inherit;
+      color:#1a1a2e;outline:none;width:220px;
+      transition:border-color .2s;
+    }
+    .search-input:focus{border-color:#3730a3}
+    .search-input::placeholder{color:#b0aead}
+    table{width:100%;border-collapse:collapse}
+    thead th{
+      text-align:left;padding:10px 24px;
+      font-size:.72rem;font-weight:600;
+      color:#94a3b8;letter-spacing:.05em;
+      text-transform:uppercase;
+      border-bottom:1px solid #eae8e4;
+      background:#faf8f5;
+    }
+    tbody td{
+      padding:14px 24px;
+      font-size:.88rem;
+      border-bottom:1px solid #f3f1ee;
+      vertical-align:top;
+    }
+    tbody tr{cursor:pointer;transition:background .1s}
+    tbody tr:hover{background:#faf8f5}
+    tbody tr.expanded{background:#f5f3f0}
+    .session-id{
+      font-family:'DM Mono',monospace;
+      font-size:.8rem;color:#64748b;
+    }
+    .status-dot{
+      display:inline-block;width:7px;height:7px;
+      border-radius:50%;margin-right:6px;
+    }
+    .status-dot.active{background:#059669}
+    .status-dot.inactive{background:#d1d5db}
+
+    /* Expanded row (job history) */
+    .job-detail-row td{
+      padding:0 24px 16px 48px;
+      background:#f5f3f0;
+    }
+    .job-detail-row table{
+      width:100%;margin-top:8px;
+    }
+    .job-detail-row thead th{
+      background:#eae8e4;font-size:.7rem;
+      padding:8px 14px;
+    }
+    .job-detail-row tbody td{
+      font-size:.82rem;padding:10px 14px;
+      background:#fff;
+    }
+    .badge{
+      display:inline-block;padding:3px 10px;
+      border-radius:20px;font-size:.72rem;font-weight:500;
+    }
+    .badge.success{background:#ecfdf5;color:#059669}
+    .badge.error{background:#fef2f2;color:#b91c1c}
+    .badge.pending{background:#fffbeb;color:#d97706}
+
+    .empty-state{
+      text-align:center;padding:48px 24px;
+      color:#94a3b8;font-size:.9rem;
+    }
+
+    /* Responsive */
+    @media(max-width:768px){
+      .sidebar{display:none}
+      .main{margin-left:0;padding:20px 16px}
+      .stats-grid{grid-template-columns:1fr}
+      .search-input{width:140px}
+      .table-header{flex-direction:column;gap:10px;align-items:flex-start}
+    }
+  </style>
+</head>
+<body>
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <img src="{{ url_for('static', filename='logo.png') }}" alt="erys labs"/>
+      <span>pro photo</span>
+    </div>
+    <div class="nav-section">Overview</div>
+    <a href="/admin" class="nav-link active">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+      Dashboard
+    </a>
+    <div class="nav-section">Manage</div>
+    <a href="/admin" class="nav-link" id="navUsers">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+      Users
+    </a>
+    <a href="/admin" class="nav-link" id="navJobs">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+      Jobs
+    </a>
+    <div class="sidebar-footer">
+      <form method="POST" action="/admin/logout" style="margin:0">
+        <button type="submit" class="logout-btn">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+          Sign out
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <h1 class="page-title">Dashboard</h1>
+    <p class="page-subtitle">Overview of your photo service.</p>
+
+    <!-- Stats -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Users</div>
+        <div class="stat-value" id="statUsers">--</div>
+        <div class="stat-sub">registered accounts</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Jobs Today</div>
+        <div class="stat-value" id="statJobsToday">--</div>
+        <div class="stat-sub">sheets generated today</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Images Processed</div>
+        <div class="stat-value" id="statImages">--</div>
+        <div class="stat-sub">all time</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Success Rate</div>
+        <div class="stat-value" id="statRate">--</div>
+        <div class="stat-sub" id="statRateSub">of all jobs</div>
+      </div>
+    </div>
+
+    <!-- Activity Chart -->
+    <div class="chart-wrap">
+      <div class="chart-header">
+        <h3 class="section-title" style="margin-bottom:0">Activity</h3>
+        <div class="chart-toggle">
+          <button class="active" data-days="7">7d</button>
+          <button data-days="14">14d</button>
+          <button data-days="30">30d</button>
+        </div>
+      </div>
+      <canvas id="activityChart"></canvas>
+    </div>
+
+    <!-- Users Table -->
+    <div class="table-wrap">
+      <div class="table-header">
+        <h3>Accounts</h3>
+        <input type="text" class="search-input" id="userSearch" placeholder="Search by email..."/>
+      </div>
+      {% if db_warning %}
+      <p style="padding:0 24px 12px;font-size:.85rem;color:#b45309;background:#fffbeb;margin:0;border-bottom:1px solid #fde68a">
+        Sign-ups need a hosted database on Vercel. Set <code>TURSO_DATABASE_URL</code> and <code>TURSO_AUTH_TOKEN</code> in this project&rsquo;s environment variables.
+      </p>
+      {% endif %}
+      <table>
+        <thead>
+          <tr>
+            <th>Email</th>
+            <th>Joined</th>
+            <th>Last active</th>
+            <th>Jobs</th>
+            <th>Images</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="usersBody">
+          <tr><td colspan="6" class="empty-state">Loading...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let allData = null;
+    let chartInstance = null;
+    let expandedAccountId = null;
+
+    async function loadStats() {
+      try {
+        const resp = await fetch('/admin/api/stats');
+        allData = await resp.json();
+        renderStats();
+        renderChart(7);
+        renderUsers(allData.users);
+      } catch (e) {
+        console.error('Failed to load stats:', e);
+      }
+    }
+
+    function renderStats() {
+      document.getElementById('statUsers').textContent = allData.total_users.toLocaleString();
+      document.getElementById('statJobsToday').textContent = allData.jobs_today.toLocaleString();
+      document.getElementById('statImages').textContent = allData.total_images.toLocaleString();
+      document.getElementById('statRate').textContent = allData.success_rate + '%';
+      document.getElementById('statRateSub').textContent =
+        allData.total_jobs + ' total job' + (allData.total_jobs !== 1 ? 's' : '');
+    }
+
+    function renderChart(days) {
+      const raw = allData.daily_activity || [];
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - days);
+      const filtered = raw.filter(r => new Date(r.day) >= cutoff);
+
+      const labels = filtered.map(r => {
+        const d = new Date(r.day);
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      });
+      const values = filtered.map(r => r.count);
+
+      if (chartInstance) chartInstance.destroy();
+      const ctx = document.getElementById('activityChart').getContext('2d');
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            data: values,
+            backgroundColor: '#3730a3',
+            borderRadius: 4,
+            maxBarThickness: 32,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { font: { family: "'DM Sans'", size: 11 }, color: '#94a3b8' }
+            },
+            y: {
+              beginAtZero: true,
+              grid: { color: '#f3f1ee' },
+              ticks: {
+                font: { family: "'DM Sans'", size: 11 }, color: '#94a3b8',
+                stepSize: 1,
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function isActive(lastActive) {
+      if (!lastActive) return false;
+      const diff = Date.now() - new Date(lastActive + 'Z').getTime();
+      return diff < 24 * 60 * 60 * 1000;
+    }
+
+    function fmtDate(d) {
+      if (!d) return '--';
+      return new Date(d + (d.includes('Z') ? '' : 'Z'))
+        .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    function renderUsers(users) {
+      const body = document.getElementById('usersBody');
+      if (!users.length) {
+        body.innerHTML = '<tr><td colspan="6" class="empty-state">No accounts yet.</td></tr>';
+        return;
+      }
+      body.innerHTML = '';
+      users.forEach(u => {
+        const tr = document.createElement('tr');
+        tr.dataset.accountId = String(u.id);
+        const active = isActive(u.last_active);
+        tr.innerHTML =
+          '<td><span class="session-id">' + (u.email || '').replace(/</g, '&lt;') + '</span></td>' +
+          '<td>' + fmtDate(u.created_at) + '</td>' +
+          '<td>' + fmtDate(u.last_active) + '</td>' +
+          '<td>' + u.total_jobs + '</td>' +
+          '<td>' + u.total_images + '</td>' +
+          '<td><span class="status-dot ' + (active ? 'active' : 'inactive') + '"></span>' + (active ? 'Active' : 'Inactive') + '</td>';
+        tr.addEventListener('click', () => toggleAccountJobs(u.id, tr));
+        body.appendChild(tr);
+      });
+    }
+
+    async function toggleAccountJobs(accountId, row) {
+      const next = row.nextElementSibling;
+      if (next && next.classList.contains('job-detail-row')) {
+        next.remove();
+        row.classList.remove('expanded');
+        expandedAccountId = null;
+        return;
+      }
+      document.querySelectorAll('.job-detail-row').forEach(r => r.remove());
+      document.querySelectorAll('tbody tr.expanded').forEach(r => r.classList.remove('expanded'));
+
+      row.classList.add('expanded');
+      expandedAccountId = accountId;
+
+      const detailRow = document.createElement('tr');
+      detailRow.className = 'job-detail-row';
+      const td = document.createElement('td');
+      td.colSpan = 6;
+      td.textContent = 'Loading jobs...';
+      detailRow.appendChild(td);
+      row.after(detailRow);
+
+      try {
+        const resp = await fetch('/admin/api/account/' + accountId + '/jobs');
+        const data = await resp.json();
+        if (!data.jobs.length) {
+          td.textContent = 'No jobs found for this user.';
+          return;
+        }
+        let html = '<table><thead><tr><th>ID</th><th>Images</th><th>Copies</th><th>Status</th><th>Time</th><th>Date</th></tr></thead><tbody>';
+        data.jobs.forEach(j => {
+          const badge = j.status === 'success' ? 'success' : (j.status === 'error' ? 'error' : 'pending');
+          html += '<tr>' +
+            '<td>#' + j.id + '</td>' +
+            '<td>' + j.image_count + '</td>' +
+            '<td>' + j.total_copies + '</td>' +
+            '<td><span class="badge ' + badge + '">' + j.status + '</span></td>' +
+            '<td>' + (j.processing_time_ms / 1000).toFixed(1) + 's</td>' +
+            '<td>' + fmtDate(j.created_at) + '</td>' +
+            '</tr>';
+        });
+        html += '</tbody></table>';
+        td.innerHTML = html;
+      } catch (e) {
+        td.textContent = 'Failed to load job history.';
+      }
+    }
+
+    // Chart toggle buttons
+    document.querySelectorAll('.chart-toggle button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.chart-toggle button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderChart(parseInt(btn.dataset.days));
+      });
+    });
+
+    // Search
+    document.getElementById('userSearch').addEventListener('input', e => {
+      const q = e.target.value.toLowerCase();
+      if (!allData) return;
+      const filtered = allData.users.filter(u => (u.email || '').toLowerCase().includes(q));
+      renderUsers(filtered);
+    });
+
+    loadStats();
+    setInterval(loadStats, 30000);
+  </script>
+</body>
+</html>
