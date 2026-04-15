@@ -370,7 +370,65 @@ def _composite_subject_on_bg(
     return canvas
 
 
-def process_single_image(input_image_bytes, bg_rgb: tuple[int, int, int]):
+def _center_subject_in_passport_frame(
+    subject_rgb: Image.Image,
+    alpha: Image.Image,
+    frame_w: int,
+    frame_h: int,
+    bg_rgb: tuple[int, int, int],
+) -> Image.Image:
+    """
+    Fit subject into passport frame perfectly centered and balanced without distortion.
+    Keeps aspect ratio matching the final frame exactly to add even padding and bounds.
+    """
+    if alpha.size != subject_rgb.size:
+        alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
+
+    bbox = alpha.getbbox()
+    if bbox is None:
+        bbox = (0, 0, subject_rgb.width, subject_rgb.height)
+
+    # Determine subject dimensions and exact center
+    bw = max(1, bbox[2] - bbox[0])
+    bh = max(1, bbox[3] - bbox[1])
+    cx = bbox[0] + bw / 2.0
+    cy = bbox[1] + bh / 2.0
+
+    # Ensure subject is centered and fits with ~35% total padding (1.35 factor)
+    # The aspect ratio of the crop must match the frame_w / frame_h exactly
+    # to prevent any stretching while perfectly filling the passport box.
+    pad_factor = 1.35
+    aspect = frame_w / frame_h
+    
+    crop_w = max(bw * pad_factor, bh * pad_factor * aspect)
+    crop_h = crop_w / aspect
+
+    crop_w_int = int(round(crop_w))
+    crop_h_int = int(round(crop_h))
+
+    # Center the crop region exactly around (cx, cy)
+    left = int(round(cx - crop_w_int / 2.0))
+    top = int(round(cy - crop_h_int / 2.0))
+    right = left + crop_w_int
+    bottom = top + crop_h_int
+
+    # Crop the exact region from original image (out-of-bounds filled with 0)
+    crop_rgb = subject_rgb.crop((left, top, right, bottom))
+    crop_alpha = alpha.crop((left, top, right, bottom))
+
+    # Resize exactly to frame size, scaling both subject and spacing
+    resized_rgb = crop_rgb.resize((frame_w, frame_h), Image.LANCZOS)
+    resized_alpha = crop_alpha.resize((frame_w, frame_h), Image.LANCZOS)
+
+    # Paste onto the actual frame background color
+    frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
+    frame.paste(resized_rgb, (0, 0), resized_alpha)
+    return frame
+
+
+def process_single_image(
+    input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int
+):
     response = requests.post(
         "https://api.remove.bg/v1.0/removebg",
         files={"image_file": input_image_bytes},
@@ -422,7 +480,9 @@ def process_single_image(input_image_bytes, bg_rgb: tuple[int, int, int]):
     enh_rgb = enh.convert("RGB")
     if alpha_cutout.size != enh_rgb.size:
         alpha_cutout = alpha_cutout.resize(enh_rgb.size, Image.LANCZOS)
-    return _composite_subject_on_bg(enh_rgb, alpha_cutout, bg_rgb)
+    return _center_subject_in_passport_frame(
+        enh_rgb, alpha_cutout, frame_w, frame_h, bg_rgb
+    )
 
 
 def log_job(
@@ -491,8 +551,9 @@ def process():
     passport_images = []
     for idx, (img_bytes, copies) in enumerate(images_data):
         try:
-            img = process_single_image(img_bytes, bg_rgb)
-            img = img.resize((passport_width, passport_height), Image.LANCZOS)
+            img = process_single_image(
+                img_bytes, bg_rgb, passport_width, passport_height
+            )
             img = ImageOps.expand(img, border=border, fill="black")
             passport_images.append((img, copies))
         except Exception as e:
