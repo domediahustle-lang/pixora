@@ -2,8 +2,20 @@ from flask import (
     Flask, request, render_template, make_response,
     session, redirect, url_for, jsonify,
 )
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageEnhance
 from io import BytesIO
+import numpy as np
+import mediapipe as mp
+
+# Configure Mediapipe Face Detection
+mp_face_detection = mp.solutions.face_detection
+
+def _enhance_subject(img: Image.Image) -> Image.Image:
+    # Enhance Image as requested: Sharpness, Contrast, Brightness
+    img = ImageEnhance.Sharpness(img).enhance(1.15)
+    img = ImageEnhance.Contrast(img).enhance(1.05)
+    img = ImageEnhance.Brightness(img).enhance(1.03)
+    return img
 from dotenv import load_dotenv
 from functools import wraps
 
@@ -379,7 +391,7 @@ def _center_subject_in_passport_frame(
 ) -> Image.Image:
     """
     Fit subject into passport frame perfectly centered and balanced without distortion.
-    Forces facial/head horizontal alignment and bottom anchoring typical of real ID photos.
+    Uses MediaPipe face detection to strictly align eyes and calculate face width scaling.
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
@@ -392,30 +404,55 @@ def _center_subject_in_passport_frame(
     bw = max(1, x1 - x0)
     bh = max(1, y1 - y0)
 
-    # 1. Find Head horizontal center
-    # Analyze the top 25% of the bounding box to confidently isolate the head
-    head_bottom = int(y0 + bh * 0.25)
-    top_region = alpha.crop((x0, y0, x1, head_bottom))
-    head_bbox = top_region.getbbox()
+    # 1. AI Facial Detection using MediaPipe
+    img_np = np.array(subject_rgb)
+    img_h, img_w, _ = img_np.shape
 
-    if head_bbox:
-        # head_bbox is relative to the cropped region, so we add x0
-        head_cx = x0 + (head_bbox[0] + head_bbox[2]) / 2.0
-        head_w = head_bbox[2] - head_bbox[0]
-    else:
-        head_cx = x0 + bw / 2.0
-        head_w = bw * 0.5
+    face_cx, face_w, eyes_y = None, None, None
+
+    with mp_face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5) as face_detection:
+        results = face_detection.process(img_np)
+        if results.detections:
+            # Use the most prominent face
+            detection = results.detections[0]
+            bboxC = detection.location_data.relative_bounding_box
+            
+            face_xmin = int(bboxC.xmin * img_w)
+            face_width = int(bboxC.width * img_w)
+            
+            # Keypoints for Left/Right Eyes to strictly align the eye-line
+            right_eye_kp = mp_face_detection.get_key_point(detection, mp_face_detection.FaceKeyPoint.RIGHT_EYE)
+            left_eye_kp = mp_face_detection.get_key_point(detection, mp_face_detection.FaceKeyPoint.LEFT_EYE)
+            
+            eye_y_avg = ((right_eye_kp.y + left_eye_kp.y) / 2.0) * img_h
+            
+            face_cx = face_xmin + face_width / 2.0
+            face_w = face_width
+            eyes_y = eye_y_avg
+
+    # Fallback to anatomical bounding box proxy if no actual face is detected
+    if face_cx is None:
+        head_bottom = int(y0 + bh * 0.25)
+        top_region = alpha.crop((x0, y0, x1, head_bottom))
+        head_bbox = top_region.getbbox()
+        if head_bbox:
+            face_cx = x0 + (head_bbox[0] + head_bbox[2]) / 2.0
+            face_w = head_bbox[2] - head_bbox[0]
+            eyes_y = y0 + (head_bbox[3] - head_bbox[1]) * 0.5
+        else:
+            face_cx = x0 + bw / 2.0
+            face_w = bw * 0.5
+            eyes_y = y0 + bh * 0.15
 
     # 2. Determine Scale
-    # A passport photo strongly biases towards head visibility and overall height fitting.
-    # Target head width to be ~40% of the frame width.
-    scale_head = (frame_w * 0.40) / max(1, head_w)
-    # Ensure the torso/body height doesn't exceed 95% of the frame height
-    scale_bh = (frame_h * 0.95) / max(1, bh)
-    # Ensure wide subjects don't completely overflow
-    scale_bw = (frame_w * 0.95) / max(1, bw)
+    # Target face width explicitly to comfortably occupy exactly 65% of the frame width.
+    # This precisely implements the "occupies around 60–70%" constraint.
+    scale_face = (frame_w * 0.65) / max(1, face_w)
     
-    scale = min(scale_head, scale_bh, scale_bw)
+    # We heavily prioritize the face. We only constrain if the body completely bugs out height bounds.
+    scale_bh = (frame_h * 1.8) / max(1, bh)
+    
+    scale = min(scale_face, scale_bh)
 
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
@@ -423,30 +460,31 @@ def _center_subject_in_passport_frame(
     resized_rgb = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
-    # Calculate scaled properties
-    scaled_y0 = y0 * scale
+    # 3. Subject Enhancements
+    resized_rgb = _enhance_subject(resized_rgb)
+
+    # Calculate properties translated into the scaled dimension
+    scaled_face_cx = face_cx * scale
+    scaled_eyes_y = eyes_y * scale
     scaled_y1 = y1 * scale
-    scaled_head_cx = head_cx * scale
 
-    # 3. Horizontal Centering: Strictly anchor the FACE center to the FRAME center
-    paste_x = (frame_w / 2.0) - scaled_head_cx
+    # 4. Horizontal Centering: Unyieldingly anchor the exact FACE center to the FRAME center
+    paste_x = (frame_w / 2.0) - scaled_face_cx
 
-    # 4. Vertical Centering: Anchor to bottom if logically a cut-off portrait
+    # 5. Vertical Centering
+    # Pin the eyes accurately to ~42% from the top (international passport composition priority).
+    target_eyes_y = frame_h * 0.42
+    paste_y = target_eyes_y - scaled_eyes_y
+
+    # If anchoring the eyes leaves the bottom of a cut-off chest floating awkwardly, pull it down to the baseline.
     is_cut_off_bottom = (y1 >= subject_rgb.height - 10)
-    
-    if is_cut_off_bottom:
-        # Standard ID photo look: body rests exactly on the bottom border
+    if is_cut_off_bottom and (paste_y + scaled_y1 < frame_h):
         paste_y = frame_h - scaled_y1
-    else:
-        # Floating subject: center vertically with bias towards top half
-        paste_y = (frame_h * 0.15) - scaled_y0
-        if paste_y + scaled_y1 > frame_h:
-            paste_y = frame_h - scaled_y1
 
     paste_x = int(round(paste_x))
     paste_y = int(round(paste_y))
 
-    # 5. Composite result
+    # 6. Composite result
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
     return frame
