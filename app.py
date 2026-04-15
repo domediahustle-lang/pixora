@@ -379,7 +379,7 @@ def _center_subject_in_passport_frame(
 ) -> Image.Image:
     """
     Fit subject into passport frame perfectly centered and balanced without distortion.
-    Keeps aspect ratio matching the final frame exactly to add even padding and bounds.
+    Forces facial/head horizontal alignment and bottom anchoring typical of real ID photos.
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
@@ -388,41 +388,67 @@ def _center_subject_in_passport_frame(
     if bbox is None:
         bbox = (0, 0, subject_rgb.width, subject_rgb.height)
 
-    # Determine subject dimensions and exact center
-    bw = max(1, bbox[2] - bbox[0])
-    bh = max(1, bbox[3] - bbox[1])
-    cx = bbox[0] + bw / 2.0
-    cy = bbox[1] + bh / 2.0
+    x0, y0, x1, y1 = bbox
+    bw = max(1, x1 - x0)
+    bh = max(1, y1 - y0)
 
-    # Ensure subject is centered and fits with ~35% total padding (1.35 factor)
-    # The aspect ratio of the crop must match the frame_w / frame_h exactly
-    # to prevent any stretching while perfectly filling the passport box.
-    pad_factor = 1.35
-    aspect = frame_w / frame_h
+    # 1. Find Head horizontal center
+    # Analyze the top 25% of the bounding box to confidently isolate the head
+    head_bottom = int(y0 + bh * 0.25)
+    top_region = alpha.crop((x0, y0, x1, head_bottom))
+    head_bbox = top_region.getbbox()
+
+    if head_bbox:
+        # head_bbox is relative to the cropped region, so we add x0
+        head_cx = x0 + (head_bbox[0] + head_bbox[2]) / 2.0
+        head_w = head_bbox[2] - head_bbox[0]
+    else:
+        head_cx = x0 + bw / 2.0
+        head_w = bw * 0.5
+
+    # 2. Determine Scale
+    # A passport photo strongly biases towards head visibility and overall height fitting.
+    # Target head width to be ~40% of the frame width.
+    scale_head = (frame_w * 0.40) / max(1, head_w)
+    # Ensure the torso/body height doesn't exceed 95% of the frame height
+    scale_bh = (frame_h * 0.95) / max(1, bh)
+    # Ensure wide subjects don't completely overflow
+    scale_bw = (frame_w * 0.95) / max(1, bw)
     
-    crop_w = max(bw * pad_factor, bh * pad_factor * aspect)
-    crop_h = crop_w / aspect
+    scale = min(scale_head, scale_bh, scale_bw)
 
-    crop_w_int = int(round(crop_w))
-    crop_h_int = int(round(crop_h))
+    new_w = max(1, int(subject_rgb.width * scale))
+    new_h = max(1, int(subject_rgb.height * scale))
 
-    # Center the crop region exactly around (cx, cy)
-    left = int(round(cx - crop_w_int / 2.0))
-    top = int(round(cy - crop_h_int / 2.0))
-    right = left + crop_w_int
-    bottom = top + crop_h_int
+    resized_rgb = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
+    resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
-    # Crop the exact region from original image (out-of-bounds filled with 0)
-    crop_rgb = subject_rgb.crop((left, top, right, bottom))
-    crop_alpha = alpha.crop((left, top, right, bottom))
+    # Calculate scaled properties
+    scaled_y0 = y0 * scale
+    scaled_y1 = y1 * scale
+    scaled_head_cx = head_cx * scale
 
-    # Resize exactly to frame size, scaling both subject and spacing
-    resized_rgb = crop_rgb.resize((frame_w, frame_h), Image.LANCZOS)
-    resized_alpha = crop_alpha.resize((frame_w, frame_h), Image.LANCZOS)
+    # 3. Horizontal Centering: Strictly anchor the FACE center to the FRAME center
+    paste_x = (frame_w / 2.0) - scaled_head_cx
 
-    # Paste onto the actual frame background color
+    # 4. Vertical Centering: Anchor to bottom if logically a cut-off portrait
+    is_cut_off_bottom = (y1 >= subject_rgb.height - 10)
+    
+    if is_cut_off_bottom:
+        # Standard ID photo look: body rests exactly on the bottom border
+        paste_y = frame_h - scaled_y1
+    else:
+        # Floating subject: center vertically with bias towards top half
+        paste_y = (frame_h * 0.15) - scaled_y0
+        if paste_y + scaled_y1 > frame_h:
+            paste_y = frame_h - scaled_y1
+
+    paste_x = int(round(paste_x))
+    paste_y = int(round(paste_y))
+
+    # 5. Composite result
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
-    frame.paste(resized_rgb, (0, 0), resized_alpha)
+    frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
     return frame
 
 
