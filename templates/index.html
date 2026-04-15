@@ -272,7 +272,7 @@
     <!-- STEP 2 -->
     <div class="step-panel" id="step1">
       <h1 class="step-title">Adjust your photos</h1>
-      <p class="step-desc">Crop each photo and set copies. Use <strong>Background Color</strong> (center button) to set the PDF backdrop.</p>
+      <p class="step-desc">Crop each photo and set copies. Use <strong>Background Color</strong> (center button) to change only each passport photo background.</p>
       <h2 class="photos-block-title">Your photos</h2>
       <div id="photoRows"></div>
       <button class="finetune-toggle" id="finetuneBtn">
@@ -427,7 +427,7 @@
           <h3 class="bg-subsection-title">Live preview</h3>
           <p class="bg-subsection-desc">Background updates in real time. Add photos on the previous step to see thumbnails.</p>
           <div class="bg-preview-wrap">
-            <div class="bg-preview-sheet" id="bgPreviewSheet" style="background:rgb(255,255,255)">
+            <div class="bg-preview-sheet" id="bgPreviewSheet" style="background:#fff">
               <div class="bg-preview-grid" id="bgPreviewGrid">
                 <div class="bg-preview-placeholder">Thumbnails appear when photos are added.</div>
               </div>
@@ -563,7 +563,10 @@
       var hd = $('bgHexDisplay');
       if (hd) hd.textContent = hex.toUpperCase();
       var sheet = $('bgPreviewSheet');
-      if (sheet) sheet.style.background = 'rgb(' + r + ',' + g + ',' + b + ')';
+      if (sheet) sheet.style.background = '#fff';
+      document.querySelectorAll('.bg-preview-cell').forEach(function(cell) {
+        cell.style.backgroundColor = 'rgb(' + r + ',' + g + ',' + b + ')';
+      });
       var tsw = $('bgToolbarSwatch');
       if (tsw) tsw.style.backgroundColor = 'rgb(' + r + ',' + g + ',' + b + ')';
       if (!keepPresetHighlight) {
@@ -584,6 +587,7 @@
       for (var i = 0; i < n; i++) {
         var cell = document.createElement('div');
         cell.className = 'bg-preview-cell';
+        cell.style.backgroundColor = 'rgb(' + bg.r + ',' + bg.g + ',' + bg.b + ')';
         var img = document.createElement('img');
         img.src = photos[i].previewUrl;
         img.alt = '';

@@ -416,13 +416,12 @@ def process_single_image(input_image_bytes, bg_rgb: tuple[int, int, int]):
     enhanced_img_data = requests.get(enhanced_url).content
     enh = Image.open(BytesIO(enhanced_img_data))
 
-    if enh.mode in ("RGBA", "LA"):
-        subj = enh.convert("RGBA")
-        r, g, b, a = subj.split()
-        rgb = Image.merge("RGB", (r, g, b))
-        return _composite_subject_on_bg(rgb, a, bg_rgb)
-
+    # Always use remove.bg's cutout alpha for final compositing.
+    # Some enhanced assets come back with fully-opaque alpha, which can cause
+    # the whole rectangular photo area to be treated as foreground.
     enh_rgb = enh.convert("RGB")
+    if alpha_cutout.size != enh_rgb.size:
+        alpha_cutout = alpha_cutout.resize(enh_rgb.size, Image.LANCZOS)
     return _composite_subject_on_bg(enh_rgb, alpha_cutout, bg_rgb)
 
 
@@ -537,13 +536,15 @@ def process():
     paste_w = passport_width + 2 * border
     paste_h = passport_height + 2 * border
     pages = []
-    current_page = Image.new("RGB", (a4_w, a4_h), bg_rgb)
+    # Keep A4 sheet neutral; bg_rgb is only for each cutout's internal background.
+    page_bg = (255, 255, 255)
+    current_page = Image.new("RGB", (a4_w, a4_h), page_bg)
     x, y = margin_x, margin_y
 
     def new_page():
         nonlocal current_page, x, y
         pages.append(current_page)
-        current_page = Image.new("RGB", (a4_w, a4_h), bg_rgb)
+        current_page = Image.new("RGB", (a4_w, a4_h), page_bg)
         x, y = margin_x, margin_y
 
     for passport_img, copies in passport_images:
