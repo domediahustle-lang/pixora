@@ -577,6 +577,7 @@
     }
     function updateBgPreviewThumbs() {
       var grid = $('bgPreviewGrid');
+      var bg = readBgRgb();
       if (!photos.length) {
         grid.innerHTML = '<div class="bg-preview-placeholder">Add photos on the upload step to see thumbnails here.</div>';
         return;
