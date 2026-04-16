@@ -629,10 +629,11 @@ def _center_subject_in_passport_frame(
         head_height = max(1, chin_y - crown_y)
         center_x = face_cx * 0.70 + body_cx * 0.30
 
-        s_face   = (frame_h * 0.28) / head_height
-        s_horiz  = (frame_w * 0.82) / max(1, bw)
-        s_vert   = (frame_h * 0.88) / max(1, bh)
-        scale    = min(s_face, s_horiz, s_vert, 2.0)
+        # Zoom out: head is 20% of frame, body fits in 65% width / 70% height
+        s_face   = (frame_h * 0.20) / head_height
+        s_horiz  = (frame_w * 0.65) / max(1, bw)
+        s_vert   = (frame_h * 0.70) / max(1, bh)
+        scale    = min(s_face, s_horiz, s_vert, 1.5)
 
         new_w = max(1, int(subject_rgb.width * scale))
         new_h = max(1, int(subject_rgb.height * scale))
@@ -640,7 +641,7 @@ def _center_subject_in_passport_frame(
         resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
         resized_rgb   = _enhance_subject(resized_rgb)
 
-        paste_y = int(round(frame_h * 0.08 - y0 * scale))
+        paste_y = int(round(frame_h * 0.12 - y0 * scale))
         scaled_eye_y = eye_y * scale + paste_y
         if scaled_eye_y > frame_h * 0.37:
             paste_y = int(round(frame_h * 0.33 - eye_y * scale))
@@ -653,11 +654,10 @@ def _center_subject_in_passport_frame(
         # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         center_x = body_cx
 
-        # Fit entire body: 8% top + 8% bottom = 84% usable height,
-        #                   9% left + 9% right = 82% usable width
-        s_horiz = (frame_w * 0.82) / max(1, bw)
-        s_vert  = (frame_h * 0.84) / max(1, bh)
-        scale   = min(s_horiz, s_vert, 2.0)
+        # Zoom out: fit entire body in 65% width / 70% height
+        s_horiz = (frame_w * 0.65) / max(1, bw)
+        s_vert  = (frame_h * 0.70) / max(1, bh)
+        scale   = min(s_horiz, s_vert, 1.5)
 
         new_w = max(1, int(subject_rgb.width * scale))
         new_h = max(1, int(subject_rgb.height * scale))
@@ -665,9 +665,9 @@ def _center_subject_in_passport_frame(
         resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
         resized_rgb   = _enhance_subject(resized_rgb)
 
-        # Centre body in frame with slight upward bias (head at top)
+        # Centre body perfectly in frame (50/50 split vertical bounds)
         scaled_body_h = bh * scale
-        top_margin = int(round((frame_h - scaled_body_h) * 0.35))  # 35/65 split
+        top_margin = int(round((frame_h - scaled_body_h) * 0.50))
         paste_y = top_margin - int(round(y0 * scale))
         paste_x = int(round(frame_w / 2.0 - center_x * scale))
 
