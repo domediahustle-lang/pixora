@@ -236,6 +236,19 @@
     footer{text-align:center;padding:28px 20px;border-top:1.5px solid var(--border);transition:border-color .3s}
     .footer-copy{color:var(--muted);font-size:.78rem}
     @media(max-width:600px){main{padding:28px 16px 80px}.step-title{font-size:1.35rem}.thumb-grid{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}.finetune-grid{grid-template-columns:1fr}.btn-row{flex-direction:column}.row-actions{flex-direction:column;gap:4px}.photo-row{flex-wrap:wrap}.bg-rgb-numbers{flex-direction:column}.bg-rgb-field{max-width:100%}.bg-rgb-field input[type=number]{max-width:100%}}
+    /* Face quality badges */
+    .face-quality-wrap{display:flex;align-items:center;gap:5px;margin-top:3px}
+    .face-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;font-size:.68rem;font-weight:600;letter-spacing:.02em;transition:all .25s}
+    .face-badge.good{background:var(--green-bg);color:var(--green)}
+    .face-badge.fair{background:#fef3c7;color:#d97706}
+    [data-theme="dark"] .face-badge.fair{background:#3d2f0a;color:#fbbf24}
+    .face-badge.poor{background:var(--red-bg);color:var(--red)}
+    .face-badge.checking{background:var(--bg2);color:var(--muted);animation:facePulse 1.2s ease infinite}
+    @keyframes facePulse{0%,100%{opacity:1}50%{opacity:.5}}
+    /* Cropper guideline overlay */
+    .guide-toggle{position:absolute;top:8px;right:8px;z-index:12;padding:5px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.5);color:#fff;font-size:.7rem;font-weight:600;font-family:inherit;cursor:pointer;transition:all .15s}
+    .guide-toggle:hover{background:rgba(0,0,0,.7)}
+    .guide-toggle.active{border-color:var(--accent);background:rgba(55,48,163,.7)}
   </style>
 </head><body>
   <header class="site-header" id="siteHeader">
@@ -462,8 +475,9 @@
   <div class="modal-overlay" id="cropperModal">
     <div class="modal-box">
       <h3 class="modal-title">Crop photo</h3>
-      <div class="modal-img-wrap">
+      <div class="modal-img-wrap" style="position:relative">
         <img id="cropModalImage" src="" style="max-width:100%;display:block"/>
+        <button class="guide-toggle active" id="guideToggle" type="button">📏 Guide</button>
       </div>
       <div class="modal-actions">
         <button class="btn-secondary" id="cancelCropBtn">Cancel</button>
@@ -757,19 +771,45 @@
       });
     }
 
+    function checkFaceQuality(photo) {
+      photo.faceCheck = { status: 'checking', quality: 'unknown', warnings: [] };
+      if (currentStep === 1) renderPhotoRows();
+      var fd = new FormData();
+      fd.append('image', photo.croppedFile || photo.originalFile);
+      fetch('/api/face-check', { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(data) {
+          if (data && !data.error) {
+            photo.faceCheck = data;
+          } else {
+            photo.faceCheck = { quality: 'unknown', warnings: [], status: 'done' };
+          }
+          if (currentStep === 1) renderPhotoRows();
+        })
+        .catch(function() {
+          photo.faceCheck = { quality: 'unknown', warnings: [], status: 'done' };
+          if (currentStep === 1) renderPhotoRows();
+        });
+    }
+
     function addFiles(files) {
       var validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
       var added = 0;
+      var newPhotos = [];
       Array.from(files).forEach(function(file) {
         if (validTypes.indexOf(file.type) === -1) return;
-        photos.push({
+        var p = {
           id: nextId++, originalFile: file, croppedFile: null,
-          previewUrl: URL.createObjectURL(file), copies: 6
-        });
+          previewUrl: URL.createObjectURL(file), copies: 6,
+          faceCheck: null
+        };
+        photos.push(p);
+        newPhotos.push(p);
         added++;
       });
       if (added === 0) showToast("Upload valid images (JPG, PNG, WEBP).", "error");
       renderThumbs();
+      newPhotos.forEach(function(p) { checkFaceQuality(p); });
     }
 
     dropZone.addEventListener('click', function() { imageInput.click(); });
@@ -782,6 +822,7 @@
       if (photos.length === 0) { showToast("Add at least one photo.", "error"); return; }
       renderPhotoRows();
       goToStep(1);
+      photos.forEach(function(p) { if (!p.faceCheck) checkFaceQuality(p); });
     });
 
     function renderPhotoRows() {
@@ -791,11 +832,32 @@
         row.className = 'photo-row';
         var statusClass = photo.croppedFile ? 'cropped' : 'raw';
         var statusText = photo.croppedFile ? 'Cropped' : 'Original';
+        var faceHtml = '';
+        if (photo.faceCheck) {
+          if (photo.faceCheck.status === 'checking') {
+            faceHtml = '<div class="face-quality-wrap"><span class="face-badge checking">⏳ Checking face…</span></div>';
+          } else {
+            var q = photo.faceCheck.quality || 'unknown';
+            var qClass = q === 'good' ? 'good' : q === 'fair' ? 'fair' : q === 'poor' ? 'poor' : 'checking';
+            var qIcon = q === 'good' ? '✓' : q === 'fair' ? '⚠' : q === 'poor' ? '✕' : '?';
+            var qText = q === 'good' ? 'Front-facing · Aligned' : q === 'fair' ? 'Minor angle (auto-corrected)' : q === 'poor' ? 'Face issue' : 'Check skipped';
+            var warns = photo.faceCheck.warnings || [];
+            var yaw = photo.faceCheck.yaw_angle || photo.faceCheck.tilt_angle || 0;
+            if (warns.indexOf('no_face') >= 0) qText = 'No face detected — upload a clear portrait';
+            else if (warns.indexOf('side_facing') >= 0) qText = 'Side-facing (' + Math.abs(Math.round(yaw)) + '°) — please re-upload front-facing';
+            else if (warns.indexOf('slight_angle') >= 0) qText = 'Slight angle (' + Math.abs(Math.round(yaw)) + '°) — auto-corrected';
+            else if (warns.indexOf('face_tilted') >= 0 && q !== 'poor') qText = 'Head tilt detected — auto-corrected';
+            else if (warns.indexOf('head_tilted_updown') >= 0) qText = 'Head tilted up/down — try level pose';
+            else if (warns.indexOf('low_resolution') >= 0) qText = 'Low resolution — use higher quality photo';
+            faceHtml = '<div class="face-quality-wrap"><span class="face-badge ' + qClass + '">' + qIcon + ' ' + qText + '</span></div>';
+          }
+        }
         row.innerHTML =
           '<img src="' + photo.previewUrl + '" alt=""/>' +
           '<div class="photo-row-info">' +
             '<div class="photo-row-name">' + photo.originalFile.name + '</div>' +
             '<div class="photo-row-status"><span class="dot ' + statusClass + '"></span>' + statusText + '</div>' +
+            faceHtml +
           '</div>' +
           '<div class="copies-stepper">' +
             '<button data-id="' + photo.id + '" data-dir="-1">&minus;</button>' +
@@ -872,9 +934,43 @@
       $('cropModalImage').src = photo.previewUrl;
       $('cropperModal').classList.add('open');
       if (activeCropper) activeCropper.destroy();
+      var guideVisible = true;
       activeCropper = new Cropper($('cropModalImage'), {
-        aspectRatio: 384 / 472, viewMode: 1, dragMode: 'move', autoCropArea: 1
+        aspectRatio: 384 / 472, viewMode: 1, dragMode: 'move', autoCropArea: 1,
+        ready: function() {
+          var cropBox = document.querySelector('.cropper-crop-box');
+          if (cropBox) {
+            var old = document.getElementById('cropGuideInner');
+            if (old) old.remove();
+            var ov = document.createElement('div');
+            ov.id = 'cropGuideInner';
+            ov.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:10;transition:opacity .2s';
+            ov.innerHTML =
+              '<svg viewBox="0 0 384 472" preserveAspectRatio="none" style="width:100%;height:100%">' +
+              '<ellipse cx="192" cy="175" rx="80" ry="105" stroke="rgba(255,255,255,.4)" stroke-width="1.5" stroke-dasharray="8 5" fill="none"/>' +
+              '<line x1="192" y1="10" x2="192" y2="460" stroke="rgba(255,255,255,.2)" stroke-width="1" stroke-dasharray="4 6"/>' +
+              '<line x1="50" y1="200" x2="334" y2="200" stroke="rgba(255,255,255,.35)" stroke-width="1" stroke-dasharray="6 4"/>' +
+              '<line x1="0" y1="28" x2="384" y2="28" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
+              '<line x1="90" y1="290" x2="294" y2="290" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
+              '<text x="338" y="197" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Eyes</text>' +
+              '<text x="340" y="25" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Top</text>' +
+              '<text x="298" y="287" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Chin</text>' +
+              '<text x="196" y="465" fill="rgba(255,255,255,.4)" font-size="8" font-family="DM Sans,sans-serif">Center</text>' +
+              '</svg>';
+            cropBox.appendChild(ov);
+          }
+        }
       });
+      var gt = $('guideToggle');
+      if (gt) {
+        gt.className = 'guide-toggle' + (guideVisible ? ' active' : '');
+        gt.onclick = function() {
+          guideVisible = !guideVisible;
+          gt.classList.toggle('active', guideVisible);
+          var gi = document.getElementById('cropGuideInner');
+          if (gi) gi.style.opacity = guideVisible ? '1' : '0';
+        };
+      }
     }
 
     $('confirmCropBtn').addEventListener('click', function() {
@@ -888,6 +984,7 @@
         activeCropper.destroy(); activeCropper = null; pendingCropId = null;
         $('cropperModal').classList.remove('open');
         renderPhotoRows(); renderThumbs();
+        checkFaceQuality(photo);
         showToast("Photo cropped.", "success");
       }, 'image/png');
     });

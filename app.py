@@ -5,17 +5,6 @@ from flask import (
 from PIL import Image, ImageOps, ImageEnhance
 from io import BytesIO
 import numpy as np
-import mediapipe as mp
-
-# Configure Mediapipe Face Detection
-mp_face_detection = mp.solutions.face_detection
-
-def _enhance_subject(img: Image.Image) -> Image.Image:
-    # Enhance Image as requested: Sharpness, Contrast, Brightness
-    img = ImageEnhance.Sharpness(img).enhance(1.15)
-    img = ImageEnhance.Contrast(img).enhance(1.05)
-    img = ImageEnhance.Brightness(img).enhance(1.03)
-    return img
 from dotenv import load_dotenv
 from functools import wraps
 
@@ -381,6 +370,211 @@ def _composite_subject_on_bg(
     canvas.paste(subject_rgb, (0, 0), alpha)
     return canvas
 
+import cv2
+import os as _os
+
+# ── OpenCV DNN face detector (YuNet – returns 5 landmarks) ──
+_YUNET_MODEL = _os.path.join(_os.path.dirname(__file__), "face_detection_yunet.onnx")
+
+# OpenCV cascades kept as lightweight fallback
+face_cascade = cv2.CascadeClassifier(
+    cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+)
+profile_cascade = cv2.CascadeClassifier(
+    cv2.data.haarcascades + "haarcascade_profileface.xml"
+)
+
+
+def _enhance_subject(img: Image.Image) -> Image.Image:
+    """Sharpen, boost contrast and brightness for professional ID look."""
+    img = ImageEnhance.Sharpness(img).enhance(1.20)
+    img = ImageEnhance.Contrast(img).enhance(1.08)
+    img = ImageEnhance.Brightness(img).enhance(1.04)
+    return img
+
+
+# ---------------------------------------------------------------------------
+# Face analysis via OpenCV FaceDetectorYN (YuNet)
+# Returns 5 keypoints: right_eye, left_eye, nose, right_mouth, left_mouth
+# ---------------------------------------------------------------------------
+
+def _analyze_face(img_rgb: np.ndarray) -> dict | None:
+    """
+    Detect face + 5 landmarks using YuNet via cv2.FaceDetectorYN.
+    Returns a dict with pixel coords and estimated yaw/pitch/roll,
+    or None if no face is found.
+
+    YuNet detection row format (15 values):
+      x, y, w, h,
+      right_eye_x, right_eye_y,
+      left_eye_x,  left_eye_y,
+      nose_x, nose_y,
+      right_mouth_x, right_mouth_y,
+      left_mouth_x,  left_mouth_y,
+      confidence
+    """
+    h, w = img_rgb.shape[:2]
+
+    # FaceDetectorYN needs BGR
+    bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
+
+    detector = cv2.FaceDetectorYN.create(_YUNET_MODEL, "", (w, h), 0.6, 0.3, 5000)
+    detector.setInputSize((w, h))
+    _, detections = detector.detect(bgr)
+
+    if detections is None or len(detections) == 0:
+        return None
+
+    # Pick the largest face (by area)
+    det = max(detections, key=lambda d: d[2] * d[3])
+
+    # Extract landmarks (pixel coords)
+    right_eye = (float(det[4]),  float(det[5]))
+    left_eye  = (float(det[6]),  float(det[7]))
+    nose      = (float(det[8]),  float(det[9]))
+    r_mouth   = (float(det[10]), float(det[11]))
+    l_mouth   = (float(det[12]), float(det[13]))
+
+    # Derived geometry
+    eye_mid  = ((left_eye[0] + right_eye[0]) / 2, (left_eye[1] + right_eye[1]) / 2)
+    eye_dist = max(1.0, np.hypot(right_eye[0] - left_eye[0], right_eye[1] - left_eye[1]))
+
+    # Face box
+    fx, fy, fw, fh = float(det[0]), float(det[1]), float(det[2]), float(det[3])
+
+    # ── Roll (head tilt) ──
+    dy = right_eye[1] - left_eye[1]
+    dx = right_eye[0] - left_eye[0]
+    roll = float(np.degrees(np.arctan2(dy, dx)))
+
+    # ── Yaw (left-right turn) via nose offset from eye midpoint ──
+    nose_offset_x = nose[0] - eye_mid[0]
+    yaw = float(np.degrees(np.arctan2(nose_offset_x, eye_dist))) * 2.5
+
+    # ── Pitch (up-down nod) ──
+    mouth_mid_y = (l_mouth[1] + r_mouth[1]) / 2
+    face_h_lm = max(1.0, mouth_mid_y - eye_mid[1])
+    nose_ratio = (nose[1] - eye_mid[1]) / face_h_lm
+    pitch = float((nose_ratio - 0.45) * 70)  # 0.45 ≈ neutral
+
+    # Estimate forehead & chin from face box
+    forehead = (fx + fw / 2, fy)
+    chin     = (fx + fw / 2, fy + fh)
+
+    return {
+        "left_eye": left_eye,
+        "right_eye": right_eye,
+        "nose": nose,
+        "chin": chin,
+        "forehead": forehead,
+        "l_mouth": l_mouth,
+        "r_mouth": r_mouth,
+        "eye_mid": eye_mid,
+        "eye_dist": eye_dist,
+        "roll": round(roll, 1),
+        "yaw": round(yaw, 1),
+        "pitch": round(pitch, 1),
+        "image_size": (w, h),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Affine face alignment (corrects roll + moderate yaw)
+# ---------------------------------------------------------------------------
+
+def _align_face_affine(
+    subject_rgb: Image.Image,
+    alpha: Image.Image,
+    face: dict,
+) -> tuple[Image.Image, Image.Image]:
+    """
+    Warp subject so that:
+      • eyes are perfectly horizontal (roll → 0)
+      • nose is on the vertical centreline (yaw → 0 for mild angles)
+    Uses a 3-point affine transform (left eye, right eye, nose).
+    Works naturally for |yaw| ≲ 12-15°; beyond that distortion appears.
+    """
+    w, h = subject_rgb.size
+    src_le = face["left_eye"]
+    src_re = face["right_eye"]
+    src_nose = face["nose"]
+    eye_dist = face["eye_dist"]
+
+    # Target positions: eyes level, centred; nose on vertical midline
+    mid_y = (src_le[1] + src_re[1]) / 2.0
+    cx = w / 2.0
+    dst_le = (cx - eye_dist / 2.0, mid_y)
+    dst_re = (cx + eye_dist / 2.0, mid_y)
+    dst_nose = (cx, src_nose[1])   # keep vertical depth unchanged
+
+    src_pts = np.float32([src_le, src_re, src_nose])
+    dst_pts = np.float32([dst_le, dst_re, dst_nose])
+
+    M = cv2.getAffineTransform(src_pts, dst_pts)
+
+    img_cv = cv2.cvtColor(np.array(subject_rgb), cv2.COLOR_RGB2BGR)
+    alpha_cv = np.array(alpha)
+
+    aligned_cv = cv2.warpAffine(
+        img_cv, M, (w, h),
+        flags=cv2.INTER_LANCZOS4,
+        borderMode=cv2.BORDER_REFLECT_101,
+    )
+    aligned_alpha = cv2.warpAffine(
+        alpha_cv, M, (w, h),
+        flags=cv2.INTER_LANCZOS4,
+        borderValue=0,
+    )
+
+    aligned_rgb = Image.fromarray(cv2.cvtColor(aligned_cv, cv2.COLOR_BGR2RGB))
+    aligned_a   = Image.fromarray(aligned_alpha)
+    return aligned_rgb, aligned_a
+
+
+# ---------------------------------------------------------------------------
+# Full face correction pipeline (tilt + yaw alignment)
+# ---------------------------------------------------------------------------
+
+_YAW_REJECT_THRESHOLD = 20   # degrees – too side-facing to fix
+_YAW_ALIGN_THRESHOLD  = 3    # degrees – below this we skip alignment
+_ROLL_ALIGN_THRESHOLD = 1.5  # degrees
+
+
+def _correct_and_align_face(
+    subject_rgb: Image.Image,
+    alpha: Image.Image,
+) -> tuple[Image.Image, Image.Image, dict | None]:
+    """
+    1. Analyse face with MediaPipe.
+    2. If |yaw| > reject threshold → return as-is with face data (caller decides).
+    3. If |roll| or |yaw| above align threshold → affine-align.
+    Returns (rgb, alpha, face_analysis_dict_or_None).
+    """
+    if alpha.size != subject_rgb.size:
+        alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
+
+    img_np = np.array(subject_rgb)
+    face = _analyze_face(img_np)
+
+    if face is None:
+        return subject_rgb, alpha, None
+
+    needs_align = (
+        abs(face["roll"]) > _ROLL_ALIGN_THRESHOLD
+        or abs(face["yaw"]) > _YAW_ALIGN_THRESHOLD
+    )
+
+    if needs_align and abs(face["yaw"]) <= _YAW_REJECT_THRESHOLD:
+        subject_rgb, alpha = _align_face_affine(subject_rgb, alpha, face)
+        # Re-analyse after alignment for updated geometry
+        face = _analyze_face(np.array(subject_rgb)) or face
+
+    return subject_rgb, alpha, face
+
+
+# ---------------------------------------------------------------------------
+# Passport framing (ICAO 9303)
+# ---------------------------------------------------------------------------
 
 def _center_subject_in_passport_frame(
     subject_rgb: Image.Image,
@@ -390,109 +584,134 @@ def _center_subject_in_passport_frame(
     bg_rgb: tuple[int, int, int],
 ) -> Image.Image:
     """
-    Fit subject into passport frame perfectly centered and balanced without distortion.
-    Uses MediaPipe face detection to strictly align eyes and calculate face width scaling.
+    Produce a centred upper-body ID-style portrait.
+    Shows head, neck, shoulders, and mid-chest — NOT a tight face crop.
+    Face (crown-to-chin) targets ~35-40 % of frame height.
+    Crown anchored at ~7 % from top.  Lower body overflows intentionally.
     """
+    from PIL import ImageDraw
+
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
 
+    # ── Align face ──
+    subject_rgb, alpha, face = _correct_and_align_face(subject_rgb, alpha)
+
+    # ── Alpha bounding box (visible subject region) ──
     bbox = alpha.getbbox()
     if bbox is None:
         bbox = (0, 0, subject_rgb.width, subject_rgb.height)
-
     x0, y0, x1, y1 = bbox
     bw = max(1, x1 - x0)
     bh = max(1, y1 - y0)
+    body_cx = (x0 + x1) / 2.0
 
-    # 1. AI Facial Detection using MediaPipe
-    img_np = np.array(subject_rgb)
-    img_h, img_w, _ = img_np.shape
+    # ── Face geometry ──
+    if face:
+        face_cx  = face["eye_mid"][0]
+        eye_y    = face["eye_mid"][1]
+        chin_y   = face["chin"][1]
+    else:
+        face_cx  = body_cx
+        chin_y   = y0 + bh * 0.35
+        eye_y    = y0 + bh * 0.18
 
-    face_cx, face_w, eyes_y = None, None, None
+    crown_y = y0                                  # top of alpha = top of hair
+    head_height = max(1, chin_y - crown_y)         # full head: hair to chin
 
-    with mp_face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5) as face_detection:
-        results = face_detection.process(img_np)
-        if results.detections:
-            # Use the most prominent face
-            detection = results.detections[0]
-            bboxC = detection.location_data.relative_bounding_box
-            
-            face_xmin = int(bboxC.xmin * img_w)
-            face_width = int(bboxC.width * img_w)
-            
-            # Keypoints for Left/Right Eyes to strictly align the eye-line
-            right_eye_kp = mp_face_detection.get_key_point(detection, mp_face_detection.FaceKeyPoint.RIGHT_EYE)
-            left_eye_kp = mp_face_detection.get_key_point(detection, mp_face_detection.FaceKeyPoint.LEFT_EYE)
-            
-            eye_y_avg = ((right_eye_kp.y + left_eye_kp.y) / 2.0) * img_h
-            
-            face_cx = face_xmin + face_width / 2.0
-            face_w = face_width
-            eyes_y = eye_y_avg
+    # ── Centre axis: blend face + body (favour face) ──
+    center_x = face_cx * 0.70 + body_cx * 0.30
 
-    # Fallback to anatomical bounding box proxy if no actual face is detected
-    if face_cx is None:
-        head_bottom = int(y0 + bh * 0.25)
-        top_region = alpha.crop((x0, y0, x1, head_bottom))
-        head_bbox = top_region.getbbox()
-        if head_bbox:
-            face_cx = x0 + (head_bbox[0] + head_bbox[2]) / 2.0
-            face_w = head_bbox[2] - head_bbox[0]
-            eyes_y = y0 + (head_bbox[3] - head_bbox[1]) * 0.5
-        else:
-            face_cx = x0 + bw / 2.0
-            face_w = bw * 0.5
-            eyes_y = y0 + bh * 0.15
+    # ══════════════════════════════════════════════════════════════════
+    # SCALE — upper-body framing (NOT a close-up face crop)
+    #
+    # • Head (crown→chin) targets ~38 % of frame height.
+    # • Body must fit horizontally so both shoulders are visible.
+    # • We intentionally do NOT constrain vertical body fit —
+    #   the lower body is allowed to overflow below the frame,
+    #   giving a natural mid-chest / upper-body crop.
+    # ══════════════════════════════════════════════════════════════════
+    s_face  = (frame_h * 0.38) / head_height       # head ≈ 38 % of frame
+    s_horiz = (frame_w * 0.82) / max(1, bw)        # shoulders fit with margins
+    scale   = min(s_face, s_horiz)
+    scale   = min(scale, 2.5)                      # never upscale beyond 2.5×
 
-    # 2. Determine Scale
-    # Target face width explicitly to comfortably occupy exactly 65% of the frame width.
-    # This precisely implements the "occupies around 60–70%" constraint.
-    scale_face = (frame_w * 0.65) / max(1, face_w)
-    
-    # We heavily prioritize the face. We only constrain if the body completely bugs out height bounds.
-    scale_bh = (frame_h * 1.8) / max(1, bh)
-    
-    scale = min(scale_face, scale_bh)
+    # ── Debug log ──
+    with open("debug_frame.txt", "a") as f:
+        f.write("\n=== NEW FRAME (upper-body) ===\n")
+        f.write(f"Face detected: {face is not None}\n")
+        f.write(f"Image size: {subject_rgb.size}\n")
+        f.write(f"Alpha bbox: x0={x0}, y0={y0}, x1={x1}, y1={y1}\n")
+        f.write(f"Geometry: bw={bw:.1f}, bh={bh:.1f}, head_height={head_height:.1f}\n")
+        f.write(f"Scales: s_face={s_face:.3f}, s_horiz={s_horiz:.3f}\n")
+        f.write(f"Final scale: {scale:.3f}\n")
 
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
-
-    resized_rgb = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
+    resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
+    resized_rgb   = _enhance_subject(resized_rgb)
 
-    # 3. Subject Enhancements
-    resized_rgb = _enhance_subject(resized_rgb)
+    # ══════════════════════════════════════════════════════════════════
+    # POSITION — upper-body centring
+    #   • Crown at ~7 % from top (5-10 % head margin)
+    #   • Eyes slightly above vertical centre (~40 %)
+    #   • Face horizontally centred in frame
+    # ══════════════════════════════════════════════════════════════════
 
-    # Calculate properties translated into the scaled dimension
-    scaled_face_cx = face_cx * scale
-    scaled_eyes_y = eyes_y * scale
-    scaled_y1 = y1 * scale
+    # Vertical: anchor crown at 7 % from top
+    paste_y = int(round(frame_h * 0.07 - crown_y * scale))
 
-    # 4. Horizontal Centering: Unyieldingly anchor the exact FACE center to the FRAME center
-    paste_x = (frame_w / 2.0) - scaled_face_cx
+    # Guard: eyes should sit at ≈ 38-42 % of frame height (above centre)
+    scaled_eye_y = eye_y * scale + paste_y
+    target_eye_y = frame_h * 0.40
+    if scaled_eye_y > target_eye_y + frame_h * 0.04:
+        paste_y = int(round(target_eye_y - eye_y * scale))
 
-    # 5. Vertical Centering
-    # Pin the eyes accurately to ~42% from the top (international passport composition priority).
-    target_eyes_y = frame_h * 0.42
-    paste_y = target_eyes_y - scaled_eyes_y
+    # Horizontal: centre face in frame
+    paste_x = int(round(frame_w / 2.0 - center_x * scale))
 
-    # If anchoring the eyes leaves the bottom of a cut-off chest floating awkwardly, pull it down to the baseline.
-    is_cut_off_bottom = (y1 >= subject_rgb.height - 10)
-    if is_cut_off_bottom and (paste_y + scaled_y1 < frame_h):
-        paste_y = frame_h - scaled_y1
+    print(f"[FRAME] paste=({paste_x},{paste_y}) result=({new_w}x{new_h}) frame=({frame_w}x{frame_h})")
 
-    paste_x = int(round(paste_x))
-    paste_y = int(round(paste_y))
-
-    # 6. Composite result
+    # ── Composite ──
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
+
+    # ── Rounded corners ──
+    cr = int(min(frame_w, frame_h) * 0.04)
+    if cr > 1:
+        mask = Image.new("L", (frame_w, frame_h), 255)
+        draw = ImageDraw.Draw(mask)
+        draw.rectangle([0, 0, cr, cr], fill=0)
+        draw.rectangle([frame_w - cr, 0, frame_w, cr], fill=0)
+        draw.rectangle([0, frame_h - cr, cr, frame_h], fill=0)
+        draw.rectangle([frame_w - cr, frame_h - cr, frame_w, frame_h], fill=0)
+        draw.ellipse([0, 0, cr * 2, cr * 2], fill=255)
+        draw.ellipse([frame_w - cr * 2, 0, frame_w, cr * 2], fill=255)
+        draw.ellipse([0, frame_h - cr * 2, cr * 2, frame_h], fill=255)
+        draw.ellipse([frame_w - cr * 2, frame_h - cr * 2, frame_w, frame_h], fill=255)
+        bg_frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
+        frame = Image.composite(frame, bg_frame, mask)
+
     return frame
 
 
 def process_single_image(
     input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int
 ):
+    # ── Pre-check: reject strongly side-facing before spending API credits ──
+    try:
+        pre_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
+        pre_face = _analyze_face(np.array(pre_img))
+        if pre_face and abs(pre_face["yaw"]) > _YAW_REJECT_THRESHOLD:
+            raise ValueError(
+                f"side_facing:{pre_face['yaw']:.0f}deg — please upload a front-facing photo"
+            )
+    except ValueError:
+        raise
+    except Exception:
+        pass  # non-fatal; continue to API pipeline
+
     response = requests.post(
         "https://api.remove.bg/v1.0/removebg",
         files={"image_file": input_image_bytes},
@@ -539,8 +758,6 @@ def process_single_image(
     enh = Image.open(BytesIO(enhanced_img_data))
 
     # Always use remove.bg's cutout alpha for final compositing.
-    # Some enhanced assets come back with fully-opaque alpha, which can cause
-    # the whole rectangular photo area to be treated as foreground.
     enh_rgb = enh.convert("RGB")
     if alpha_cutout.size != enh_rgb.size:
         alpha_cutout = alpha_cutout.resize(enh_rgb.size, Image.LANCZOS)
@@ -580,6 +797,100 @@ def log_job(
             db.commit()
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------------------
+# Face quality check (lightweight, before expensive processing)
+# ---------------------------------------------------------------------------
+
+
+@app.route("/api/face-check", methods=["POST"])
+def api_face_check():
+    """Return face quality metadata so the frontend can warn early."""
+    aid = session.get("account_id")
+    if not aid:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    if "image" not in request.files:
+        return jsonify({"error": "No image provided"}), 400
+
+    img_bytes = request.files["image"].read()
+    try:
+        img = Image.open(BytesIO(img_bytes)).convert("RGB")
+    except Exception:
+        return jsonify({"error": "Invalid image"}), 400
+
+    img_np = np.array(img)
+    face = _analyze_face(img_np)
+
+    result = {
+        "face_detected": face is not None,
+        "face_count": 1 if face else 0,
+        "tilt_angle": 0.0,
+        "yaw_angle": 0.0,
+        "pitch_angle": 0.0,
+        "is_front_facing": True,
+        "eyes_detected": False,
+        "quality": "unknown",
+        "warnings": [],
+    }
+
+    if face is None:
+        # Fallback: try OpenCV cascades (maybe an unusual image)
+        gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
+        frontal = face_cascade.detectMultiScale(gray, 1.1, 5, minSize=(30, 30))
+        profile = profile_cascade.detectMultiScale(gray, 1.1, 3, minSize=(30, 30))
+        if len(profile) > 0 and len(frontal) == 0:
+            result["warnings"].append("side_facing")
+            result["is_front_facing"] = False
+            result["quality"] = "poor"
+        else:
+            result["warnings"].append("no_face")
+            result["quality"] = "poor"
+        return jsonify(result)
+
+    result["eyes_detected"] = True
+    result["tilt_angle"] = face["roll"]
+    result["yaw_angle"]  = face["yaw"]
+    result["pitch_angle"] = face["pitch"]
+
+    h, w = face["image_size"][1], face["image_size"][0]
+    nose = face["nose"]
+    result["face_box"] = {
+        "x": round((nose[0] - face["eye_dist"]) / w, 3),
+        "y": round(face["forehead"][1] / h, 3),
+        "w": round(face["eye_dist"] * 2 / w, 3),
+        "h": round((face["chin"][1] - face["forehead"][1]) / h, 3),
+    }
+
+    # ── Classify quality ──
+    abs_yaw  = abs(face["yaw"])
+    abs_roll = abs(face["roll"])
+
+    if abs_yaw > _YAW_REJECT_THRESHOLD:
+        result["is_front_facing"] = False
+        result["warnings"].append("side_facing")
+    elif abs_yaw > 10:
+        result["warnings"].append("slight_angle")
+
+    if abs_roll > 5:
+        result["warnings"].append("face_tilted")
+
+    if abs(face["pitch"]) > 15:
+        result["warnings"].append("head_tilted_updown")
+
+    # Low-res check (eyes too close ≈ small face)
+    if face["eye_dist"] < 50:
+        result["warnings"].append("low_resolution")
+
+    if "side_facing" in result["warnings"]:
+        result["quality"] = "poor"
+    elif result["warnings"]:
+        result["quality"] = "fair"
+    else:
+        result["quality"] = "good"
+
+    return jsonify(result)
 
 
 @app.route("/process", methods=["POST"])
