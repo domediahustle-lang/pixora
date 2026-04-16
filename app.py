@@ -622,9 +622,10 @@ def _center_subject_in_passport_frame(
         eye_y    = face["eye_mid"][1]
         chin_y   = face["chin"][1]
     else:
+        # Conservative fallback: assume head is top ~25% of visible body
         face_cx  = body_cx
-        chin_y   = y0 + bh * 0.35
-        eye_y    = y0 + bh * 0.18
+        chin_y   = y0 + bh * 0.25
+        eye_y    = y0 + bh * 0.12
 
     crown_y = y0                                  # top of alpha = top of hair
     head_height = max(1, chin_y - crown_y)         # full head: hair to chin
@@ -633,27 +634,28 @@ def _center_subject_in_passport_frame(
     center_x = face_cx * 0.70 + body_cx * 0.30
 
     # ══════════════════════════════════════════════════════════════════
-    # SCALE — upper-body framing (NOT a close-up face crop)
+    # SCALE — wide upper-body framing (shoulders + chest MUST be visible)
     #
-    # • Head (crown→chin) targets ~38 % of frame height.
+    # • Head (crown→chin) targets ~28 % of frame height (zoomed OUT).
     # • Body must fit horizontally so both shoulders are visible.
-    # • We intentionally do NOT constrain vertical body fit —
-    #   the lower body is allowed to overflow below the frame,
-    #   giving a natural mid-chest / upper-body crop.
+    # • Soft vertical body constraint ensures at least 75 % of body
+    #   is visible — prevents over-zoom on close-up inputs.
+    # • Lower body still allowed to overflow for natural chest crop.
     # ══════════════════════════════════════════════════════════════════
-    s_face  = (frame_h * 0.38) / head_height       # head ≈ 38 % of frame
-    s_horiz = (frame_w * 0.82) / max(1, bw)        # shoulders fit with margins
-    scale   = min(s_face, s_horiz)
-    scale   = min(scale, 2.5)                      # never upscale beyond 2.5×
+    s_face   = (frame_h * 0.28) / head_height      # head ≈ 28 % of frame
+    s_horiz  = (frame_w * 0.82) / max(1, bw)       # shoulders fit with margins
+    s_vert   = (frame_h * 0.88) / max(1, bh)       # ≥75% body visible (soft)
+    scale    = min(s_face, s_horiz, s_vert)
+    scale    = min(scale, 2.0)                      # never upscale beyond 2×
 
     # ── Debug log ──
     with open("debug_frame.txt", "a") as f:
-        f.write("\n=== NEW FRAME (upper-body) ===\n")
+        f.write("\n=== NEW FRAME (upper-body wide) ===\n")
         f.write(f"Face detected: {face is not None}\n")
         f.write(f"Image size: {subject_rgb.size}\n")
         f.write(f"Alpha bbox: x0={x0}, y0={y0}, x1={x1}, y1={y1}\n")
         f.write(f"Geometry: bw={bw:.1f}, bh={bh:.1f}, head_height={head_height:.1f}\n")
-        f.write(f"Scales: s_face={s_face:.3f}, s_horiz={s_horiz:.3f}\n")
+        f.write(f"Scales: s_face={s_face:.3f}, s_horiz={s_horiz:.3f}, s_vert={s_vert:.3f}\n")
         f.write(f"Final scale: {scale:.3f}\n")
 
     new_w = max(1, int(subject_rgb.width * scale))
@@ -664,17 +666,17 @@ def _center_subject_in_passport_frame(
 
     # ══════════════════════════════════════════════════════════════════
     # POSITION — upper-body centring
-    #   • Crown at ~7 % from top (5-10 % head margin)
-    #   • Eyes slightly above vertical centre (~40 %)
+    #   • Crown at ~8 % from top (generous head margin)
+    #   • Eyes at ~33 % of frame height (well above centre)
     #   • Face horizontally centred in frame
     # ══════════════════════════════════════════════════════════════════
 
-    # Vertical: anchor crown at 7 % from top
-    paste_y = int(round(frame_h * 0.07 - crown_y * scale))
+    # Vertical: anchor crown at 8 % from top
+    paste_y = int(round(frame_h * 0.08 - crown_y * scale))
 
-    # Guard: eyes should sit at ≈ 38-42 % of frame height (above centre)
+    # Guard: eyes should sit at ≈ 30-35 % of frame height (above centre)
     scaled_eye_y = eye_y * scale + paste_y
-    target_eye_y = frame_h * 0.40
+    target_eye_y = frame_h * 0.33
     if scaled_eye_y > target_eye_y + frame_h * 0.04:
         paste_y = int(round(target_eye_y - eye_y * scale))
 
