@@ -411,11 +411,9 @@ def _center_subject_in_passport_frame(
     bg_rgb: tuple[int, int, int],
 ) -> Image.Image:
     """
-    Produce a centred upper-body ID-style portrait using the alpha mask.
-    Targets a professional look where the head occupies 35-45% of frame height.
+    Symmetrically aligns and centers the subject within an ID frame.
+    Enforces strict ICAO/Visa framing rules based on the aspect ratio.
     """
-    from PIL import ImageDraw
-
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
 
@@ -427,72 +425,54 @@ def _center_subject_in_passport_frame(
     bw = max(1, x1 - x0)
     bh = max(1, y1 - y0)
     body_cx = (x0 + x1) / 2.0
-
-    # ── Professional ID Logic (Strict ICAO-like) ──
-    # Check if we are in fallback mode (no background removed)
-    is_fallback = (bbox == (0, 0, subject_rgb.width, subject_rgb.height))
     
-    # Estimate head height
+    # Estimate head height (head is ~35% of upper body height)
     est_head_height = bh * 0.35
-    
-    # REQUIREMENT: Head (chin to top) = 70–75% of total image height (Target 72.5%)
-    target_head_prop = 0.725
-    s_head_vert = (frame_h * target_head_prop) / max(1, est_head_height)
-    
-    # Requirement: Mid-chest visible, with bottom space = 10–15% (Target 12.5%)
-    target_body_prop = 0.81 # (6.5% top + 72.5% head + residual chest) space
-    s_body_vert = (frame_h * target_body_prop) / max(1, bh)
-    
-    # Requirement: Strict Horizontal Symmetry
-    target_horiz_prop = 0.75
-    s_body_horiz = (frame_w * target_horiz_prop) / max(1, bw)
+    is_fallback = (bbox == (0, 0, subject_rgb.width, subject_rgb.height))
 
-    # Intelligent scaling selection
-    if not is_fallback:
-        # Prioritize the 70-75% head height requirement
-        scale = s_head_vert
-        # Safety: Ensure subject doesn't overflow horizontally
-        scale = min(scale, s_body_horiz * 1.05)
-    else:
-        # Fallback mode (no background removal)
-        input_ar = subject_rgb.width / float(subject_rgb.height)
-        is_manual_crop = abs(input_ar - 0.8) < 0.05
-        target_head_prop = 0.65 if is_manual_crop else 0.50
+    # Determine framing style based on aspect ratio
+    is_square = abs((frame_w / float(frame_h)) - 1.0) < 0.05
+    
+    if is_square:
+        # --- Square ID Framing (US/India Visa style: Central Alignment) ---
+        target_head_prop = 0.65  # US/India Visa target
         scale = (frame_h * target_head_prop) / max(1, est_head_height)
+        # Horizontal safety: Ensure shoulders fit
+        scale = min(scale, (frame_w * 0.85) / max(1, bw))
+        
+        new_w, new_h = max(1, int(subject_rgb.width * scale)), max(1, int(subject_rgb.height * scale))
+        resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
+        resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
+        
+        # Vertical Centering: Place head centrally
+        paste_x = int(frame_w / 2.0 - body_cx * scale)
+        # Offset such that head is in middle 65% vertical range
+        paste_y = int((frame_h / 2.0) - (y0 + est_head_height/2.0) * scale)
+        paste_y = max(int(frame_h * 0.08), paste_y) # Safety margin at top
+    else:
+        # --- Standard Passport Framing (Strict Top-Biased Alignment) ---
+        target_head_prop = 0.725
+        s_head_vert = (frame_h * target_head_prop) / max(1, est_head_height)
+        s_body_horiz = (frame_w * 0.75) / max(1, bw)
 
-    new_w = max(1, int(subject_rgb.width * scale))
-    new_h = max(1, int(subject_rgb.height * scale))
-    resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
-    resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
-    resized_rgb   = _enhance_subject(resized_rgb)
+        if not is_fallback:
+            scale = s_head_vert
+            scale = min(scale, s_body_horiz * 1.05)
+        else:
+            input_ar = subject_rgb.width / float(subject_rgb.height)
+            is_manual_crop = abs(input_ar - 0.8) < 0.05
+            scale = (frame_h * (0.65 if is_manual_crop else 0.50)) / max(1, est_head_height)
 
-    # Requirement: Strict top space above head = 6.5%
-    # This places the head consistently across all images.
-    paste_y = int(round(frame_h * 0.065 - y0 * scale))
-    
-    # Requirement: Strict Horizontal Centering
-    # Align the subject's horizontal center point (midpoint of cutout) to frame center.
-    paste_x = int(round(frame_w / 2.0 - body_cx * scale))
+        new_w, new_h = max(1, int(subject_rgb.width * scale)), max(1, int(subject_rgb.height * scale))
+        resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
+        resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
+
+        paste_x = int(frame_w / 2.0 - body_cx * scale)
+        paste_y = int(frame_h * 0.065 - y0 * scale)
 
     # ── Composite ──
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
-
-    # ── Rounded corners ──
-    cr = int(min(frame_w, frame_h) * 0.04)
-    if cr > 1:
-        mask = Image.new("L", (frame_w, frame_h), 255)
-        draw = ImageDraw.Draw(mask)
-        draw.rectangle([0, 0, cr, cr], fill=0)
-        draw.rectangle([frame_w - cr, 0, frame_w, cr], fill=0)
-        draw.rectangle([0, frame_h - cr, cr, frame_h], fill=0)
-        draw.rectangle([frame_w - cr, frame_h - cr, frame_w, frame_h], fill=0)
-        draw.ellipse([0, 0, cr * 2, cr * 2], fill=255)
-        draw.ellipse([frame_w - cr * 2, 0, frame_w, cr * 2], fill=255)
-        draw.ellipse([0, frame_h - cr * 2, cr * 2, frame_h], fill=255)
-        draw.ellipse([frame_w - cr * 2, frame_h - cr * 2, frame_w, frame_h], fill=255)
-        bg_frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
-        frame = Image.composite(frame, bg_frame, mask)
 
     return frame
 
