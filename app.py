@@ -620,20 +620,24 @@ def _center_subject_in_passport_frame(
     if face:
         # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         # PATH A — Face detection available (local dev)
-        # Head-based scaling, precise eye positioning.
         # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         face_cx  = face["eye_mid"][0]
         eye_y    = face["eye_mid"][1]
         chin_y   = face["chin"][1]
         crown_y  = y0
         head_height = max(1, chin_y - crown_y)
-        center_x = face_cx * 0.70 + body_cx * 0.30
+        
+        # User constraint: "Place the face exactly at the horizontal center"
+        center_x = face_cx
 
-        # Zoom out: head is 20% of frame, body fits in 65% width / 70% height
-        s_face   = (frame_h * 0.20) / head_height
-        s_horiz  = (frame_w * 0.65) / max(1, bw)
-        s_vert   = (frame_h * 0.70) / max(1, bh)
-        scale    = min(s_face, s_horiz, s_vert, 1.5)
+        # Constraints: 
+        # - "Face should occupy 35–45% of frame" -> 40%
+        # - "Both shoulders equally visible" -> target 80% width for shoulders
+        # - "10–15% space below chest" -> target 85% vertical body fit
+        s_face   = (frame_h * 0.40) / head_height
+        s_horiz  = (frame_w * 0.80) / max(1, bw)
+        s_vert   = (frame_h * 0.85) / max(1, bh)
+        scale    = min(s_face, s_horiz, s_vert, 2.5)
 
         new_w = max(1, int(subject_rgb.width * scale))
         new_h = max(1, int(subject_rgb.height * scale))
@@ -641,23 +645,22 @@ def _center_subject_in_passport_frame(
         resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
         resized_rgb   = _enhance_subject(resized_rgb)
 
-        paste_y = int(round(frame_h * 0.12 - y0 * scale))
-        scaled_eye_y = eye_y * scale + paste_y
-        if scaled_eye_y > frame_h * 0.37:
-            paste_y = int(round(frame_h * 0.33 - eye_y * scale))
+        # "Maintain 5–10% space above the head" -> precisely 7.5%
+        paste_y = int(round(frame_h * 0.075 - y0 * scale))
         paste_x = int(round(frame_w / 2.0 - center_x * scale))
+        
     else:
         # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         # PATH B — No face detection (Vercel / fallback)
-        # Fit the FULL body cutout into the frame with margins.
-        # No chin/eye estimation — just show everything remove.bg gave us.
         # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         center_x = body_cx
+        head_height = bh * 0.30  # Estimate head is top 30%
 
-        # Zoom out: fit entire body in 65% width / 70% height
-        s_horiz = (frame_w * 0.65) / max(1, bw)
-        s_vert  = (frame_h * 0.70) / max(1, bh)
-        scale   = min(s_horiz, s_vert, 1.5)
+        # Run exact same logical constraints based on estimates
+        s_face   = (frame_h * 0.40) / head_height
+        s_horiz  = (frame_w * 0.80) / max(1, bw)
+        s_vert   = (frame_h * 0.85) / max(1, bh)
+        scale    = min(s_face, s_horiz, s_vert, 2.5)
 
         new_w = max(1, int(subject_rgb.width * scale))
         new_h = max(1, int(subject_rgb.height * scale))
@@ -665,10 +668,8 @@ def _center_subject_in_passport_frame(
         resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
         resized_rgb   = _enhance_subject(resized_rgb)
 
-        # Centre body perfectly in frame (50/50 split vertical bounds)
-        scaled_body_h = bh * scale
-        top_margin = int(round((frame_h - scaled_body_h) * 0.50))
-        paste_y = top_margin - int(round(y0 * scale))
+        # 7.5% margin above
+        paste_y = int(round(frame_h * 0.075 - y0 * scale))
         paste_x = int(round(frame_w / 2.0 - center_x * scale))
 
     # ── Debug log ──
