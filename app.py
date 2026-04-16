@@ -425,15 +425,16 @@ def _center_subject_in_passport_frame(
     # to ensure consistency with Path A's previous targets.
     est_head_height = bh * 0.35
     
-    # Requirement: Head occupying ~40% of the frame height (within 35-45% range)
-    s_head_vert = (frame_h * 0.40) / max(1, est_head_height)
+    # Requirement: Subject appears slightly smaller/zoomed out
+    # Head occupying ~32% of the frame height
+    s_head_vert = (frame_h * 0.32) / max(1, est_head_height)
     
-    # Requirement: Total body fit (shoulders visible)
-    # Target 80% vertical body fit to leave margins
-    s_body_vert = (frame_h * 0.80) / max(1, bh)
+    # Requirement: Total body fit (shoulders and mid-chest visible)
+    # Target 65% vertical body fit to leave ample margins below chest
+    s_body_vert = (frame_h * 0.65) / max(1, bh)
     
-    # Target horizontal fit: ensure shoulders don't touch the edges (85% max)
-    s_body_horiz = (frame_w * 0.85) / max(1, bw)
+    # Target horizontal fit: provide 72% width fit for side space
+    s_body_horiz = (frame_w * 0.72) / max(1, bw)
     
     # Use the minimum scale to ensure no dimensional clipping
     scale = min(s_head_vert, s_body_vert, s_body_horiz)
@@ -444,8 +445,8 @@ def _center_subject_in_passport_frame(
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
     resized_rgb   = _enhance_subject(resized_rgb)
 
-    # Top space above head: target ~7% margin
-    paste_y = int(round(frame_h * 0.07 - y0 * scale))
+    # Top space above head: target ~12% margin for extra space
+    paste_y = int(round(frame_h * 0.12 - y0 * scale))
     
     # Center horizontally on subject body
     paste_x = int(round(frame_w / 2.0 - body_cx * scale))
