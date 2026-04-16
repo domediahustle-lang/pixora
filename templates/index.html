@@ -567,6 +567,8 @@
     let activeCropper = null;
     let pendingCropId = null;
     let pdfBlobUrl = null;
+    let currentAspectRatio = 0.8;
+    let template = 'passport';
 
     const $ = id => document.getElementById(id);
     const dropZone = $('dropZone');
@@ -978,10 +980,8 @@
       nEl.addEventListener('blur', commitNumber);
     });
 
-    var activeCropper = null;
-    var pendingCropId = null;
-    var currentAspectRatio = 0.8;
-    var template = 'passport';
+    currentAspectRatio = 0.8;
+    template = 'passport';
 
     // Handle Template Selection
     document.querySelectorAll('.template-card').forEach(function(card) {
@@ -1054,17 +1054,17 @@
         gt.onclick = function() {
           guideVisible = !guideVisible;
           gt.classList.toggle('active', guideVisible);
-          }
-        }
-      });
+          var gi = document.getElementById('cropGuideInner');
+          if (gi) gi.style.opacity = guideVisible ? '1' : '0';
+        };
+      }
 
       // Rotation Handlers
       $('rotateLeft').onclick = function() { activeCropper.rotate(-90); };
       $('rotateRight').onclick = function() { activeCropper.rotate(90); };
       $('fineRotateMinus').onclick = function() { activeCropper.rotate(-1); };
       $('fineRotatePlus').onclick = function() { activeCropper.rotate(1); };
-
-      var gt = $('guideToggle');
+    }
 
     $('confirmCropBtn').addEventListener('click', function() {
       if (!activeCropper || pendingCropId === null) return;
