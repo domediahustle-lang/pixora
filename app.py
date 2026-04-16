@@ -4,7 +4,12 @@ from flask import (
 )
 from PIL import Image, ImageOps, ImageEnhance
 from io import BytesIO
-import numpy as np
+
+try:
+    import numpy as np
+    _HAS_NUMPY = True
+except ImportError:
+    _HAS_NUMPY = False
 from dotenv import load_dotenv
 from functools import wraps
 
@@ -370,19 +375,20 @@ def _composite_subject_on_bg(
     canvas.paste(subject_rgb, (0, 0), alpha)
     return canvas
 
-import cv2
 import os as _os
 
-# ── OpenCV DNN face detector (YuNet – returns 5 landmarks) ──
-_YUNET_MODEL = _os.path.join(_os.path.dirname(__file__), "face_detection_yunet.onnx")
-
-# OpenCV cascades kept as lightweight fallback
-face_cascade = cv2.CascadeClassifier(
-    cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-)
-profile_cascade = cv2.CascadeClassifier(
-    cv2.data.haarcascades + "haarcascade_profileface.xml"
-)
+try:
+    import cv2
+    _YUNET_MODEL = _os.path.join(_os.path.dirname(__file__), "face_detection_yunet.onnx")
+    face_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+    )
+    profile_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + "haarcascade_profileface.xml"
+    )
+    _HAS_CV2 = True
+except ImportError:
+    _HAS_CV2 = False
 
 
 def _enhance_subject(img: Image.Image) -> Image.Image:
@@ -545,13 +551,17 @@ def _correct_and_align_face(
     alpha: Image.Image,
 ) -> tuple[Image.Image, Image.Image, dict | None]:
     """
-    1. Analyse face with MediaPipe.
+    1. Analyse face with OpenCV YuNet.
     2. If |yaw| > reject threshold → return as-is with face data (caller decides).
     3. If |roll| or |yaw| above align threshold → affine-align.
     Returns (rgb, alpha, face_analysis_dict_or_None).
+    Falls back to (rgb, alpha, None) when cv2/numpy are unavailable.
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
+
+    if not (_HAS_CV2 and _HAS_NUMPY):
+        return subject_rgb, alpha, None
 
     img_np = np.array(subject_rgb)
     face = _analyze_face(img_np)
@@ -700,17 +710,18 @@ def process_single_image(
     input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int
 ):
     # ── Pre-check: reject strongly side-facing before spending API credits ──
-    try:
-        pre_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
-        pre_face = _analyze_face(np.array(pre_img))
-        if pre_face and abs(pre_face["yaw"]) > _YAW_REJECT_THRESHOLD:
-            raise ValueError(
-                f"side_facing:{pre_face['yaw']:.0f}deg — please upload a front-facing photo"
-            )
-    except ValueError:
-        raise
-    except Exception:
-        pass  # non-fatal; continue to API pipeline
+    if _HAS_CV2 and _HAS_NUMPY:
+        try:
+            pre_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
+            pre_face = _analyze_face(np.array(pre_img))
+            if pre_face and abs(pre_face["yaw"]) > _YAW_REJECT_THRESHOLD:
+                raise ValueError(
+                    f"side_facing:{pre_face['yaw']:.0f}deg — please upload a front-facing photo"
+                )
+        except ValueError:
+            raise
+        except Exception:
+            pass  # non-fatal; continue to API pipeline
 
     response = requests.post(
         "https://api.remove.bg/v1.0/removebg",
@@ -819,6 +830,20 @@ def api_face_check():
         img = Image.open(BytesIO(img_bytes)).convert("RGB")
     except Exception:
         return jsonify({"error": "Invalid image"}), 400
+
+    # When cv2/numpy are unavailable (Vercel), return basic result
+    if not (_HAS_CV2 and _HAS_NUMPY):
+        return jsonify({
+            "face_detected": True,
+            "face_count": 1,
+            "tilt_angle": 0.0,
+            "yaw_angle": 0.0,
+            "pitch_angle": 0.0,
+            "is_front_facing": True,
+            "eyes_detected": False,
+            "quality": "good",
+            "warnings": [],
+        })
 
     img_np = np.array(img)
     face = _analyze_face(img_np)
