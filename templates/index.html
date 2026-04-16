@@ -178,6 +178,12 @@
     .finetune-num-input:focus{outline:none;border-color:var(--accent)}
     .finetune-unit{font-size:.72rem;font-weight:600;color:var(--muted)}
     .finetune-field input[type=range]{width:100%;accent-color:var(--accent)}
+    .system-status{display:flex;align-items:center;gap:12px;margin-top:20px;padding:12px;background:var(--bg2);border-radius:10px;border:1.5px solid var(--border)}
+    .status-item{display:flex;align-items:center;gap:6px;font-size:.75rem;font-weight:600;color:var(--muted)}
+    .status-dot{width:8px;height:8px;border-radius:50%;background:var(--border)}
+    .status-dot.active{background:var(--green);box-shadow:0 0 8px var(--green)}
+    .status-action-link{margin-left:auto;font-size:.7rem;color:var(--accent);text-decoration:none;font-weight:700;cursor:pointer}
+    .status-action-link:hover{text-decoration:underline}
     .btn-row{display:flex;gap:10px;margin-top:24px}
     .btn-row-triple{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:stretch;margin-top:24px}
     .btn-row-triple .btn-secondary,.btn-row-triple .btn-bg-open,.btn-row-triple .btn-primary{width:100%}
@@ -357,6 +363,17 @@
               </span>
             </label>
             <input type="range" id="border" min="0" max="10" value="2" aria-label="Border slider"/>
+          </div>
+        </div>
+        <div class="system-status">
+          <div class="status-item" id="statusRemoveBg" style="flex:1">
+            <span class="status-dot"></span>
+            Background Removal: <span class="status-label">Disconnected</span>
+            <span class="status-action-link" id="checkCreditsLink" style="display:none">Check Balance</span>
+          </div>
+          <div class="status-item" id="statusCloudinary">
+            <span class="status-dot"></span>
+            Enhancement: <span class="status-label">Disconnected</span>
           </div>
         </div>
       </div>
@@ -946,7 +963,7 @@
       if (activeCropper) activeCropper.destroy();
       var guideVisible = true;
       activeCropper = new Cropper($('cropModalImage'), {
-        aspectRatio: 384 / 472, viewMode: 1, dragMode: 'move', autoCropArea: 1,
+        aspectRatio: 4 / 5, viewMode: 1, dragMode: 'move', autoCropArea: 1,
         ready: function() {
           var cropBox = document.querySelector('.cropper-crop-box');
           if (cropBox) {
@@ -956,16 +973,16 @@
             ov.id = 'cropGuideInner';
             ov.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:10;transition:opacity .2s';
             ov.innerHTML =
-              '<svg viewBox="0 0 384 472" preserveAspectRatio="none" style="width:100%;height:100%">' +
-              '<ellipse cx="192" cy="175" rx="80" ry="105" stroke="rgba(255,255,255,.4)" stroke-width="1.5" stroke-dasharray="8 5" fill="none"/>' +
-              '<line x1="192" y1="10" x2="192" y2="460" stroke="rgba(255,255,255,.2)" stroke-width="1" stroke-dasharray="4 6"/>' +
-              '<line x1="50" y1="200" x2="334" y2="200" stroke="rgba(255,255,255,.35)" stroke-width="1" stroke-dasharray="6 4"/>' +
-              '<line x1="0" y1="28" x2="384" y2="28" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
-              '<line x1="90" y1="290" x2="294" y2="290" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
-              '<text x="338" y="197" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Eyes</text>' +
-              '<text x="340" y="25" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Top</text>' +
-              '<text x="298" y="287" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Chin</text>' +
-              '<text x="196" y="465" fill="rgba(255,255,255,.4)" font-size="8" font-family="DM Sans,sans-serif">Center</text>' +
+              '<svg viewBox="0 0 400 500" preserveAspectRatio="none" style="width:100%;height:100%">' +
+              '<ellipse cx="200" cy="180" rx="90" ry="120" stroke="rgba(255,255,255,.4)" stroke-width="1.5" stroke-dasharray="8 5" fill="none"/>' +
+              '<line x1="200" y1="10" x2="200" y2="490" stroke="rgba(255,255,255,.2)" stroke-width="1" stroke-dasharray="4 6"/>' +
+              '<line x1="50" y1="210" x2="350" y2="210" stroke="rgba(255,255,255,.35)" stroke-width="1" stroke-dasharray="6 4"/>' +
+              '<line x1="0" y1="35" x2="400" y2="35" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
+              '<line x1="100" y1="310" x2="300" y2="310" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
+              '<text x="354" y="207" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Eyes</text>' +
+              '<text x="356" y="32" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Top</text>' +
+              '<text x="304" y="307" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Chin</text>' +
+              '<text x="204" y="495" fill="rgba(255,255,255,.4)" font-size="8" font-family="DM Sans,sans-serif">Center</text>' +
               '</svg>';
             cropBox.appendChild(ov);
           }
@@ -1143,11 +1160,52 @@
       fetch('/api/config-status')
         .then(function(r) { return r.json(); })
         .then(function(data) {
-          if (data && !data.remove_bg) {
-            $('configAlert').style.display = 'flex';
+          if (data) {
+            if (!data.remove_bg) {
+              $('configAlert').style.display = 'flex';
+            }
+            // Update connection badges
+            if (data.remove_bg) {
+              var el = $('statusRemoveBg');
+              el.querySelector('.status-dot').classList.add('active');
+              el.querySelector('.status-label').textContent = 'Active';
+              el.style.color = 'var(--text)';
+              $('checkCreditsLink').style.display = 'inline';
+            }
+            if (data.cloudinary) {
+              var el = $('statusCloudinary');
+              el.querySelector('.status-dot').classList.add('active');
+              el.querySelector('.status-label').textContent = 'Active';
+              el.style.color = 'var(--text)';
+            }
           }
         })
         .catch(function(err) { console.error("Config check failed", err); });
+
+      $('checkCreditsLink').onclick = function(e) {
+        e.preventDefault();
+        var link = $('checkCreditsLink');
+        var label = $('statusRemoveBg').querySelector('.status-label');
+        link.style.pointerEvents = 'none';
+        link.textContent = '...';
+        fetch('/api/credits/removebg')
+          .then(function(r) { return r.json(); })
+          .then(function(res) {
+            if (res.total !== undefined) {
+              label.textContent = 'Active · ' + res.total + ' credits';
+              link.textContent = 'Refresh';
+            } else {
+              showToast(res.error || "Check failed", "error");
+              link.textContent = 'Check Balance';
+            }
+          })
+          .catch(function(err) {
+            console.error(err);
+            showToast("Network error", "error");
+            link.textContent = 'Check Balance';
+          })
+          .finally(function() { link.style.pointerEvents = 'auto'; });
+      };
     });
   </script>
 </body>

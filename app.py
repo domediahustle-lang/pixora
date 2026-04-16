@@ -436,22 +436,39 @@ def _center_subject_in_passport_frame(
     # to ensure consistency with Path A's previous targets.
     est_head_height = bh * 0.35
     
-    # Requirement: Head (chin to top) = 70–75% of total image height
-    # In fallback, we use a more conservative scale to avoid extreme zooms on backgrounds
-    target_head_prop = 0.50 if is_fallback else 0.725
+    # Requirement: Head (chin to top) = 70–75% of total image height (Target 72.5%)
+    target_head_prop = 0.725
     s_head_vert = (frame_h * target_head_prop) / max(1, est_head_height)
     
-    # Requirement: Bottom space below chest = 10–15%
-    # If no background removal, we want the whole image to fit reasonably (95%)
-    target_body_prop = 0.95 if is_fallback else 0.85
+    # Requirement: Bottom space below chest = 10–15% (Target 85%)
+    target_body_prop = 0.85
     s_body_vert = (frame_h * target_body_prop) / max(1, bh)
     
     # Target horizontal fit: equal spacing on left and right
-    target_horiz_prop = 0.95 if is_fallback else 0.75
+    target_horiz_prop = 0.75
     s_body_horiz = (frame_w * target_horiz_prop) / max(1, bw)
-    
-    # Use the minimum scale to ensure no dimensional clipping
-    scale = min(s_head_vert, s_body_vert, s_body_horiz)
+
+    # Intelligent scaling selection
+    if not is_fallback:
+        # REQUIREMENT: Head (chin to top) = 70–75% of total image height (Target 72.5%)
+        # For professional results, we prioritize the head size even if it means clipping shoulders.
+        scale = s_head_vert
+        # Safety: Ensure the subject is at least centered horizontally even if very wide.
+        scale = max(scale, s_body_horiz)
+    else:
+        # Fallback mode (no background removal)
+        # Check if the user already cropped the image to the 4:5 target (suggesting manual alignment)
+        input_ar = subject_rgb.width / float(subject_rgb.height)
+        is_manual_crop = abs(input_ar - 0.8) < 0.02
+        
+        if is_manual_crop:
+            # User likely followed the guide; we can zoom in more confidently (65%)
+            target_head_prop = 0.65
+            s_head_vert = (frame_h * target_head_prop) / max(1, est_head_height)
+            scale = min(s_head_vert, s_body_vert, s_body_horiz)
+        else:
+            # Raw upload with no background removal; stay conservative (50%) to avoid messy background zoom
+            scale = min(s_head_vert, s_body_vert, s_body_horiz)
 
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
@@ -740,6 +757,31 @@ def config_status():
         "cloudinary": bool(os.getenv("CLOUDINARY_API_KEY")),
         "db": use_turso
     })
+
+
+@app.route("/api/credits/removebg")
+def api_credits_removebg():
+    """Programmatically check remove.bg credit balance."""
+    if not REMOVE_BG_API_KEY:
+        return jsonify({"error": "Key missing"}), 404
+    try:
+        resp = requests.get(
+            "https://api.remove.bg/v1.0/account",
+            headers={"X-Api-Key": REMOVE_BG_API_KEY},
+            timeout=5
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            # The API returns credits under data.attributes.credits
+            credits = data.get("data", {}).get("attributes", {}).get("credits", {})
+            total = credits.get("total", 0)
+            return jsonify({"total": total})
+        elif resp.status_code == 401:
+            return jsonify({"error": "Invalid API key"}), 401
+        else:
+            return jsonify({"error": f"API Error ({resp.status_code})"}), resp.status_code
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 if __name__ == "__main__":
