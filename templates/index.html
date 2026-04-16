@@ -236,15 +236,7 @@
     footer{text-align:center;padding:28px 20px;border-top:1.5px solid var(--border);transition:border-color .3s}
     .footer-copy{color:var(--muted);font-size:.78rem}
     @media(max-width:600px){main{padding:28px 16px 80px}.step-title{font-size:1.35rem}.thumb-grid{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}.finetune-grid{grid-template-columns:1fr}.btn-row{flex-direction:column}.row-actions{flex-direction:column;gap:4px}.photo-row{flex-wrap:wrap}.bg-rgb-numbers{flex-direction:column}.bg-rgb-field{max-width:100%}.bg-rgb-field input[type=number]{max-width:100%}}
-    /* Face quality badges */
-    .face-quality-wrap{display:flex;align-items:center;gap:5px;margin-top:3px}
-    .face-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;font-size:.68rem;font-weight:600;letter-spacing:.02em;transition:all .25s}
-    .face-badge.good{background:var(--green-bg);color:var(--green)}
-    .face-badge.fair{background:#fef3c7;color:#d97706}
-    [data-theme="dark"] .face-badge.fair{background:#3d2f0a;color:#fbbf24}
-    .face-badge.poor{background:var(--red-bg);color:var(--red)}
-    .face-badge.checking{background:var(--bg2);color:var(--muted);animation:facePulse 1.2s ease infinite}
-    @keyframes facePulse{0%,100%{opacity:1}50%{opacity:.5}}
+    /* Face quality badges removed */
     /* Cropper guideline overlay */
     .guide-toggle{position:absolute;top:8px;right:8px;z-index:12;padding:5px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.5);color:#fff;font-size:.7rem;font-weight:600;font-family:inherit;cursor:pointer;transition:all .15s}
     .guide-toggle:hover{background:rgba(0,0,0,.7)}
@@ -771,26 +763,7 @@
       });
     }
 
-    function checkFaceQuality(photo) {
-      photo.faceCheck = { status: 'checking', quality: 'unknown', warnings: [] };
-      if (currentStep === 1) renderPhotoRows();
-      var fd = new FormData();
-      fd.append('image', photo.croppedFile || photo.originalFile);
-      fetch('/api/face-check', { method: 'POST', body: fd, credentials: 'same-origin' })
-        .then(function(r) { return r.ok ? r.json() : null; })
-        .then(function(data) {
-          if (data && !data.error) {
-            photo.faceCheck = data;
-          } else {
-            photo.faceCheck = { quality: 'unknown', warnings: [], status: 'done' };
-          }
-          if (currentStep === 1) renderPhotoRows();
-        })
-        .catch(function() {
-          photo.faceCheck = { quality: 'unknown', warnings: [], status: 'done' };
-          if (currentStep === 1) renderPhotoRows();
-        });
-    }
+    // checkFaceQuality removed for build size
 
     function addFiles(files) {
       var validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
@@ -984,7 +957,7 @@
         activeCropper.destroy(); activeCropper = null; pendingCropId = null;
         $('cropperModal').classList.remove('open');
         renderPhotoRows(); renderThumbs();
-        checkFaceQuality(photo);
+        // checkFaceQuality(photo); // removed
         showToast("Photo cropped.", "success");
       }, 'image/png');
     });

@@ -1,0 +1,7 @@
+
+=== NEW FRAME (upper-body) ===
+Face detected: True
+Image size: (950, 960)
+Alpha bbox: x0=76, y0=0, x1=950, y1=960
+Geometry: bw=874.0, bh=960.0
+Scale: 0.379, paste=(16,32)
