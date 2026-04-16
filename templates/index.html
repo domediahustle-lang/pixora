@@ -763,7 +763,11 @@
       });
     }
 
-    // checkFaceQuality removed for build size
+    function checkFaceQuality(photo) {
+      // Stub to prevent crashes: face check removed for build size
+      photo.faceCheck = { status: 'done', quality: 'unknown' };
+      renderPhotoRows();
+    }
 
     function addFiles(files) {
       var validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];

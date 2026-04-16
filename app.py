@@ -490,48 +490,61 @@ def process_single_image(
         except Exception:
             pass  # non-fatal; continue to API pipeline
 
-    response = requests.post(
-        "https://api.remove.bg/v1.0/removebg",
-        files={"image_file": input_image_bytes},
-        data={"size": "auto"},
-        headers={"X-Api-Key": REMOVE_BG_API_KEY},
-    )
-    if response.status_code != 200:
-        print(f"remove.bg API failed ({response.status_code}). Using fallback (no background removal).")
+    if not REMOVE_BG_API_KEY:
+        print("REMOVE_BG_API_KEY missing. Using fallback (no background removal).")
         # Fallback to local processing without background removal for testing
         cutout = Image.open(BytesIO(input_image_bytes)).convert("RGBA")
         alpha_cutout = Image.new("L", cutout.size, 255) # Full opacity mask
         enh_rgb = cutout.convert("RGB")
     else:
-        cutout = _to_rgba_cutout(Image.open(BytesIO(response.content)))
-        alpha_cutout = cutout.split()[3]
-
-        try:
-            # Upload transparent PNG so gen_restore runs on the subject; enhanced JPEG
-            # often comes back opaque white — we re-apply bg_rgb after using the cutout mask.
-            buffer = BytesIO()
-            cutout.save(buffer, format="PNG")
-            buffer.seek(0)
-            upload_result = cloudinary.uploader.upload(buffer, resource_type="image")
-            image_url = upload_result.get("secure_url")
-            public_id = upload_result.get("public_id")
-            if not image_url:
-                raise ValueError("cloudinary_upload_failed")
-
-            enhanced_url = cloudinary.utils.cloudinary_url(
-                public_id,
-                transformation=[
-                    {"effect": "gen_restore"},
-                    {"quality": "auto"},
-                    {"fetch_format": "auto"},
-                ],
-            )[0]
-            enhanced_img_data = requests.get(enhanced_url).content
-            enh = Image.open(BytesIO(enhanced_img_data))
-            enh_rgb = enh.convert("RGB")
-        except Exception as e:
-            print(f"Cloudinary enhancement failed: {e}. Using unenhanced image.")
+        response = requests.post(
+            "https://api.remove.bg/v1.0/removebg",
+            files={"image_file": input_image_bytes},
+            data={"size": "auto"},
+            headers={"X-Api-Key": REMOVE_BG_API_KEY},
+        )
+        if response.status_code != 200:
+            print(f"remove.bg API failed ({response.status_code}). Using fallback (no background removal).")
+            # Fallback to local processing without background removal for testing
+            cutout = Image.open(BytesIO(input_image_bytes)).convert("RGBA")
+            alpha_cutout = Image.new("L", cutout.size, 255) # Full opacity mask
             enh_rgb = cutout.convert("RGB")
+        else:
+            cutout = _to_rgba_cutout(Image.open(BytesIO(response.content)))
+            alpha_cutout = cutout.split()[3]
+
+            # Only attempt Cloudinary if configured
+            cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+            if cloud_name and os.getenv("CLOUDINARY_API_KEY"):
+                try:
+                    # Upload transparent PNG so gen_restore runs on the subject; enhanced JPEG
+                    # often comes back opaque white — we re-apply bg_rgb after using the cutout mask.
+                    buffer = BytesIO()
+                    cutout.save(buffer, format="PNG")
+                    buffer.seek(0)
+                    upload_result = cloudinary.uploader.upload(buffer, resource_type="image")
+                    image_url = upload_result.get("secure_url")
+                    public_id = upload_result.get("public_id")
+                    if not image_url:
+                        raise ValueError("cloudinary_upload_failed")
+
+                    enhanced_url = cloudinary.utils.cloudinary_url(
+                        public_id,
+                        transformation=[
+                            {"effect": "gen_restore"},
+                            {"quality": "auto"},
+                            {"fetch_format": "auto"},
+                        ],
+                    )[0]
+                    enhanced_img_data = requests.get(enhanced_url).content
+                    enh = Image.open(BytesIO(enhanced_img_data))
+                    enh_rgb = enh.convert("RGB")
+                except Exception as e:
+                    print(f"Cloudinary enhancement failed: {e}. Using unenhanced image.")
+                    enh_rgb = cutout.convert("RGB")
+            else:
+                print("Cloudinary credentials missing. Skipping enhancement.")
+                enh_rgb = cutout.convert("RGB")
     if alpha_cutout.size != enh_rgb.size:
         alpha_cutout = alpha_cutout.resize(enh_rgb.size, Image.LANCZOS)
     return _center_subject_in_passport_frame(
