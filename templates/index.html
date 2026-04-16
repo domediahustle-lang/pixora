@@ -306,23 +306,23 @@
         <div class="finetune-grid">
           <div class="finetune-field">
             <label class="finetune-label-row" for="widthNum">
-              <span class="finetune-label-text">Width</span>
+              <span class="finetune-label-text">Width (4:5 Locked)</span>
               <span class="finetune-num-wrap">
-                <input type="number" class="finetune-num-input" id="widthNum" min="200" max="600" step="1" value="390" inputmode="numeric" aria-label="Width in pixels"/>
+                <input type="number" class="finetune-num-input" id="widthNum" min="200" max="1200" step="1" value="600" inputmode="numeric" aria-label="Width in pixels"/>
                 <span class="finetune-unit">px</span>
               </span>
             </label>
-            <input type="range" id="width" min="200" max="600" value="390" aria-label="Width slider"/>
+            <input type="range" id="width" min="200" max="1200" value="600" aria-label="Width slider"/>
           </div>
           <div class="finetune-field">
             <label class="finetune-label-row" for="heightNum">
               <span class="finetune-label-text">Height</span>
               <span class="finetune-num-wrap">
-                <input type="number" class="finetune-num-input" id="heightNum" min="200" max="700" step="1" value="480" inputmode="numeric" aria-label="Height in pixels"/>
+                <input type="number" class="finetune-num-input" id="heightNum" min="250" max="1500" step="1" value="750" inputmode="numeric" readonly aria-label="Height in pixels"/>
                 <span class="finetune-unit">px</span>
               </span>
             </label>
-            <input type="range" id="height" min="200" max="700" value="480" aria-label="Height slider"/>
+            <input type="range" id="height" min="250" max="1500" value="750" disabled aria-label="Height slider locked"/>
           </div>
           <div class="finetune-field">
             <label class="finetune-label-row" for="spacingNum">
@@ -875,23 +875,42 @@
       return Math.max(min, Math.min(max, v));
     }
     [
-      { slider: 'width', num: 'widthNum', min: 200, max: 600 },
-      { slider: 'height', num: 'heightNum', min: 200, max: 700 },
+      { slider: 'width', num: 'widthNum', min: 200, max: 1200 },
+      { slider: 'height', num: 'heightNum', min: 250, max: 1500 },
       { slider: 'spacing', num: 'spacingNum', min: 0, max: 40 },
       { slider: 'border', num: 'borderNum', min: 0, max: 10 }
     ].forEach(function(p) {
       var sEl = $(p.slider);
       var nEl = $(p.num);
       if (!sEl || !nEl) return;
-      sEl.addEventListener('input', function() { nEl.value = sEl.value; });
+      sEl.addEventListener('input', function() {
+        nEl.value = sEl.value;
+        if (p.slider === 'width') {
+          var h = Math.round(sEl.value * 1.25);
+          $('heightNum').value = h;
+          $('height').value = h;
+        }
+      });
       nEl.addEventListener('input', function() {
         var v = parseInt(nEl.value, 10);
-        if (!isNaN(v) && v >= p.min && v <= p.max) sEl.value = v;
+        if (!isNaN(v) && v >= p.min && v <= p.max) {
+          sEl.value = v;
+          if (p.num === 'widthNum') {
+            var h = Math.round(v * 1.25);
+            $('heightNum').value = h;
+            $('height').value = h;
+          }
+        }
       });
       function commitNumber() {
         var v = clampFinetune(nEl.value, p.min, p.max);
         nEl.value = v;
         sEl.value = v;
+        if (p.num === 'widthNum') {
+          var h = Math.round(v * 1.25);
+          $('heightNum').value = h;
+          $('height').value = h;
+        }
       }
       nEl.addEventListener('change', commitNumber);
       nEl.addEventListener('blur', commitNumber);

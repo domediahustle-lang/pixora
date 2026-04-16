@@ -597,8 +597,9 @@ def process():
         return {"error": "Unauthorized"}, 401
 
     requested_width = int(request.form.get("width", 600))
-    # Maintain strict 4:5 aspect ratio at all resolutions (e.g. 600x750, 1200x1500)
+    # CRITICAL: Maintain strict 4:5 aspect ratio at all resolutions (e.g. 600x750, 1200x1500)
     # This guarantees the composition and framing never shifts when zooming or resizing.
+    # We follow the rule: Height = Width * 1.25
     passport_width = requested_width
     passport_height = int(requested_width * 1.25)
     border = int(request.form.get("border", 2))
