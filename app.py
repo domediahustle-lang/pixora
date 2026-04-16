@@ -615,73 +615,70 @@ def _center_subject_in_passport_frame(
     bw = max(1, x1 - x0)
     bh = max(1, y1 - y0)
     body_cx = (x0 + x1) / 2.0
+    body_cy = (y0 + y1) / 2.0
 
-    # ── Face geometry ──
     if face:
+        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        # PATH A — Face detection available (local dev)
+        # Head-based scaling, precise eye positioning.
+        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
         face_cx  = face["eye_mid"][0]
         eye_y    = face["eye_mid"][1]
         chin_y   = face["chin"][1]
+        crown_y  = y0
+        head_height = max(1, chin_y - crown_y)
+        center_x = face_cx * 0.70 + body_cx * 0.30
+
+        s_face   = (frame_h * 0.28) / head_height
+        s_horiz  = (frame_w * 0.82) / max(1, bw)
+        s_vert   = (frame_h * 0.88) / max(1, bh)
+        scale    = min(s_face, s_horiz, s_vert, 2.0)
+
+        new_w = max(1, int(subject_rgb.width * scale))
+        new_h = max(1, int(subject_rgb.height * scale))
+        resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
+        resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
+        resized_rgb   = _enhance_subject(resized_rgb)
+
+        paste_y = int(round(frame_h * 0.08 - y0 * scale))
+        scaled_eye_y = eye_y * scale + paste_y
+        if scaled_eye_y > frame_h * 0.37:
+            paste_y = int(round(frame_h * 0.33 - eye_y * scale))
+        paste_x = int(round(frame_w / 2.0 - center_x * scale))
     else:
-        # Conservative fallback: assume head is top ~25% of visible body
-        face_cx  = body_cx
-        chin_y   = y0 + bh * 0.25
-        eye_y    = y0 + bh * 0.12
+        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        # PATH B — No face detection (Vercel / fallback)
+        # Fit the FULL body cutout into the frame with margins.
+        # No chin/eye estimation — just show everything remove.bg gave us.
+        # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        center_x = body_cx
 
-    crown_y = y0                                  # top of alpha = top of hair
-    head_height = max(1, chin_y - crown_y)         # full head: hair to chin
+        # Fit entire body: 8% top + 8% bottom = 84% usable height,
+        #                   9% left + 9% right = 82% usable width
+        s_horiz = (frame_w * 0.82) / max(1, bw)
+        s_vert  = (frame_h * 0.84) / max(1, bh)
+        scale   = min(s_horiz, s_vert, 2.0)
 
-    # ── Centre axis: blend face + body (favour face) ──
-    center_x = face_cx * 0.70 + body_cx * 0.30
+        new_w = max(1, int(subject_rgb.width * scale))
+        new_h = max(1, int(subject_rgb.height * scale))
+        resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
+        resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
+        resized_rgb   = _enhance_subject(resized_rgb)
 
-    # ══════════════════════════════════════════════════════════════════
-    # SCALE — wide upper-body framing (shoulders + chest MUST be visible)
-    #
-    # • Head (crown→chin) targets ~28 % of frame height (zoomed OUT).
-    # • Body must fit horizontally so both shoulders are visible.
-    # • Soft vertical body constraint ensures at least 75 % of body
-    #   is visible — prevents over-zoom on close-up inputs.
-    # • Lower body still allowed to overflow for natural chest crop.
-    # ══════════════════════════════════════════════════════════════════
-    s_face   = (frame_h * 0.28) / head_height      # head ≈ 28 % of frame
-    s_horiz  = (frame_w * 0.82) / max(1, bw)       # shoulders fit with margins
-    s_vert   = (frame_h * 0.88) / max(1, bh)       # ≥75% body visible (soft)
-    scale    = min(s_face, s_horiz, s_vert)
-    scale    = min(scale, 2.0)                      # never upscale beyond 2×
+        # Centre body in frame with slight upward bias (head at top)
+        scaled_body_h = bh * scale
+        top_margin = int(round((frame_h - scaled_body_h) * 0.35))  # 35/65 split
+        paste_y = top_margin - int(round(y0 * scale))
+        paste_x = int(round(frame_w / 2.0 - center_x * scale))
 
     # ── Debug log ──
     with open("debug_frame.txt", "a") as f:
-        f.write("\n=== NEW FRAME (upper-body wide) ===\n")
+        f.write("\n=== NEW FRAME (upper-body) ===\n")
         f.write(f"Face detected: {face is not None}\n")
         f.write(f"Image size: {subject_rgb.size}\n")
         f.write(f"Alpha bbox: x0={x0}, y0={y0}, x1={x1}, y1={y1}\n")
-        f.write(f"Geometry: bw={bw:.1f}, bh={bh:.1f}, head_height={head_height:.1f}\n")
-        f.write(f"Scales: s_face={s_face:.3f}, s_horiz={s_horiz:.3f}, s_vert={s_vert:.3f}\n")
-        f.write(f"Final scale: {scale:.3f}\n")
-
-    new_w = max(1, int(subject_rgb.width * scale))
-    new_h = max(1, int(subject_rgb.height * scale))
-    resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
-    resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
-    resized_rgb   = _enhance_subject(resized_rgb)
-
-    # ══════════════════════════════════════════════════════════════════
-    # POSITION — upper-body centring
-    #   • Crown at ~8 % from top (generous head margin)
-    #   • Eyes at ~33 % of frame height (well above centre)
-    #   • Face horizontally centred in frame
-    # ══════════════════════════════════════════════════════════════════
-
-    # Vertical: anchor crown at 8 % from top
-    paste_y = int(round(frame_h * 0.08 - crown_y * scale))
-
-    # Guard: eyes should sit at ≈ 30-35 % of frame height (above centre)
-    scaled_eye_y = eye_y * scale + paste_y
-    target_eye_y = frame_h * 0.33
-    if scaled_eye_y > target_eye_y + frame_h * 0.04:
-        paste_y = int(round(target_eye_y - eye_y * scale))
-
-    # Horizontal: centre face in frame
-    paste_x = int(round(frame_w / 2.0 - center_x * scale))
+        f.write(f"Geometry: bw={bw:.1f}, bh={bh:.1f}\n")
+        f.write(f"Scale: {scale:.3f}, paste=({paste_x},{paste_y})\n")
 
     print(f"[FRAME] paste=({paste_x},{paste_y}) result=({new_w}x{new_h}) frame=({frame_w}x{frame_h})")
 
