@@ -950,7 +950,7 @@
       sEl.addEventListener('input', function() {
         nEl.value = sEl.value;
         if (p.slider === 'width') {
-          var h = Math.round(sEl.value * 1.25);
+          var h = Math.round(sEl.value / currentAspectRatio);
           $('heightNum').value = h;
           $('height').value = h;
         }
@@ -960,7 +960,7 @@
         if (!isNaN(v) && v >= p.min && v <= p.max) {
           sEl.value = v;
           if (p.num === 'widthNum') {
-            var h = Math.round(v * 1.25);
+            var h = Math.round(v / currentAspectRatio);
             $('heightNum').value = h;
             $('height').value = h;
           }
@@ -971,7 +971,7 @@
         nEl.value = v;
         sEl.value = v;
         if (p.num === 'widthNum') {
-          var h = Math.round(v * 1.25);
+          var h = Math.round(v / currentAspectRatio);
           $('heightNum').value = h;
           $('height').value = h;
         }
@@ -991,7 +991,10 @@
         template = card.dataset.template;
         currentAspectRatio = parseFloat(card.dataset.ratio || 0.8);
         
-        // Update fine-tune inputs for feedback (Passport/ID = 4:5, Square = 1:1)
+        // Update labels and fine-tune inputs
+        const ratioText = template === 'square' ? '1:1' : '4:5';
+        document.querySelector('label[for="widthNum"] .finetune-label-text').textContent = 'Width (' + ratioText + ' Locked)';
+        
         if (template === 'square') {
           $('width').value = 600; $('widthNum').value = 600;
           $('height').value = 600; $('heightNum').value = 600;
