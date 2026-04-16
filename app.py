@@ -428,47 +428,37 @@ def _center_subject_in_passport_frame(
     bh = max(1, y1 - y0)
     body_cx = (x0 + x1) / 2.0
 
-    # ── Framing Logic ──
+    # ── Professional ID Logic (Strict ICAO-like) ──
     # Check if we are in fallback mode (no background removed)
     is_fallback = (bbox == (0, 0, subject_rgb.width, subject_rgb.height))
     
-    # We estimate the head height as roughly 35% of the total visible body height
-    # to ensure consistency with Path A's previous targets.
+    # Estimate head height
     est_head_height = bh * 0.35
     
-    # Requirement: Head (chin to top) = 70–75% of total image height (Target 72.5%)
+    # REQUIREMENT: Head (chin to top) = 70–75% of total image height (Target 72.5%)
     target_head_prop = 0.725
     s_head_vert = (frame_h * target_head_prop) / max(1, est_head_height)
     
-    # Requirement: Bottom space below chest = 10–15% (Target 85%)
-    target_body_prop = 0.85
+    # Requirement: Mid-chest visible, with bottom space = 10–15% (Target 12.5%)
+    target_body_prop = 0.81 # (6.5% top + 72.5% head + residual chest) space
     s_body_vert = (frame_h * target_body_prop) / max(1, bh)
     
-    # Target horizontal fit: equal spacing on left and right
+    # Requirement: Strict Horizontal Symmetry
     target_horiz_prop = 0.75
     s_body_horiz = (frame_w * target_horiz_prop) / max(1, bw)
 
     # Intelligent scaling selection
     if not is_fallback:
-        # REQUIREMENT: Head (chin to top) = 70–75% of total image height (Target 72.5%)
-        # For professional results, we prioritize the head size even if it means clipping shoulders.
+        # Prioritize the 70-75% head height requirement
         scale = s_head_vert
-        # Safety: Ensure the subject is at least centered horizontally even if very wide.
-        scale = max(scale, s_body_horiz)
+        # Safety: Ensure subject doesn't overflow horizontally
+        scale = min(scale, s_body_horiz * 1.05)
     else:
         # Fallback mode (no background removal)
-        # Check if the user already cropped the image to the 4:5 target (suggesting manual alignment)
         input_ar = subject_rgb.width / float(subject_rgb.height)
-        is_manual_crop = abs(input_ar - 0.8) < 0.02
-        
-        if is_manual_crop:
-            # User likely followed the guide; we can zoom in more confidently (65%)
-            target_head_prop = 0.65
-            s_head_vert = (frame_h * target_head_prop) / max(1, est_head_height)
-            scale = min(s_head_vert, s_body_vert, s_body_horiz)
-        else:
-            # Raw upload with no background removal; stay conservative (50%) to avoid messy background zoom
-            scale = min(s_head_vert, s_body_vert, s_body_horiz)
+        is_manual_crop = abs(input_ar - 0.8) < 0.05
+        target_head_prop = 0.65 if is_manual_crop else 0.50
+        scale = (frame_h * target_head_prop) / max(1, est_head_height)
 
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
@@ -476,10 +466,12 @@ def _center_subject_in_passport_frame(
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
     resized_rgb   = _enhance_subject(resized_rgb)
 
-    # Requirement: Top space above head = 5–8% (Target 6.5%)
+    # Requirement: Strict top space above head = 6.5%
+    # This places the head consistently across all images.
     paste_y = int(round(frame_h * 0.065 - y0 * scale))
     
-    # Center horizontally on subject body
+    # Requirement: Strict Horizontal Centering
+    # Align the subject's horizontal center point (midpoint of cutout) to frame center.
     paste_x = int(round(frame_w / 2.0 - body_cx * scale))
 
     # ── Composite ──
@@ -554,18 +546,56 @@ def process_single_image(
                     buffer = BytesIO()
                     cutout.save(buffer, format="PNG")
                     buffer.seek(0)
-                    upload_result = cloudinary.uploader.upload(buffer, resource_type="image")
+                    upload_result = cloudinary.uploader.upload(
+                        buffer,
+                        resource_type="image",
+                        detection="adv_face", # Requires Advanced Facial Attribute Detection add-on
+                        faces=True
+                    )
+                    
+                    # --- Strict Validation & Rejection ---
+                    # 1. Multiple Face Detection
+                    faces = upload_result.get("faces", [])
+                    if len(faces) > 1:
+                        raise ValueError("Multiple faces detected. Please use a single portrait.")
+                    
+                    # 2. Quality & Pose Detection (if adv_face data is available)
+                    face_data = upload_result.get("info", {}).get("detection", {}).get("adv_face", {}).get("data", [])
+                    rotation_angle = 0
+                    if face_data and len(face_data) > 0:
+                        first_face = face_data[0]
+                        # Reject blurry/low-quality
+                        attributes = first_face.get("attributes", {})
+                        if attributes.get("blur", {}).get("value", 0) > 0.5:
+                            raise ValueError("Image is too blurry. Please upload a sharper photo.")
+                        
+                        # Handle rotation (Straighten face)
+                        # HeadPose provides roll, pitch, yaw
+                        head_pose = first_face.get("head_pose", {})
+                        rotation_angle = head_pose.get("roll", 0)
+                        
+                        # Reject extreme side profiles (>45 degrees yaw)
+                        if abs(head_pose.get("yaw", 0)) > 45:
+                            raise ValueError("Face is turned too much. Please use a front-facing photo.")
+
                     image_url = upload_result.get("secure_url")
                     public_id = upload_result.get("public_id")
                     if not image_url:
                         raise ValueError("cloudinary_upload_failed")
 
+                    # --- Enhancement & Correction ---
+                    # We apply the rotation angle to straighten the face automatically
+                    transformations = [
+                        {"effect": "gen_restore"}
+                    ]
+                    if abs(rotation_angle) > 1: # Only rotate if significant tilt
+                        transformations.append({"angle": -rotation_angle})
+                    
                     enhanced_url = cloudinary.utils.cloudinary_url(
                         public_id,
-                        transformation=[
-                            {"effect": "gen_restore"},
+                        transformation=transformations + [
                             {"quality": "auto"},
-                            {"fetch_format": "auto"},
+                            {"fetch_format": "auto"}
                         ],
                     )[0]
                     enhanced_img_data = requests.get(enhanced_url).content
@@ -627,17 +657,28 @@ def process():
     if not aid:
         return {"error": "Unauthorized"}, 401
 
-    requested_width = int(request.form.get("width", 600))
-    # CRITICAL: Maintain strict 4:5 aspect ratio at all resolutions (e.g. 600x750, 1200x1500)
-    # This guarantees the composition and framing never shifts when zooming or resizing.
-    # We follow the rule: Height = Width * 1.25
-    passport_width = requested_width
-    passport_height = int(requested_width * 1.25)
+    # Resolution setup based on template (Passport/ID = 600x750, Square = 600x600)
+    template = request.form.get("template", "passport")
+    
+    DPI = 300
+    if template == "standard_id":
+        # 4x6 inch print sheet
+        a4_w, a4_h = int(4 * DPI), int(6 * DPI) # 1200 x 1800
+        passport_width = 480 
+        passport_height = 600
+    elif template == "square":
+        a4_w, a4_h = 2480, 3508
+        passport_width  = 600
+        passport_height = 600
+    else:
+        a4_w, a4_h = 2480, 3508
+        passport_width  = int(request.form.get("width", 600))
+        passport_height = int(passport_width * 1.25)
+        
     border = int(request.form.get("border", 2))
     spacing = int(request.form.get("spacing", 10))
     bg_rgb = _parse_bg_rgb(request.form)
-    margin_x, margin_y, horizontal_gap = 10, 10, 10
-    a4_w, a4_h = 2480, 3508
+    margin_x, margin_y, horizontal_gap = 20, 20, 20
 
     images_data = []
     i = 0

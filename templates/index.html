@@ -247,6 +247,15 @@
     footer{text-align:center;padding:28px 20px;border-top:1.5px solid var(--border);transition:border-color .3s}
     .footer-copy{color:var(--muted);font-size:.78rem}
     @media(max-width:600px){main{padding:28px 16px 80px}.step-title{font-size:1.35rem}.thumb-grid{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}.finetune-grid{grid-template-columns:1fr}.btn-row{flex-direction:column}.row-actions{flex-direction:column;gap:4px}.photo-row{flex-wrap:wrap}.bg-rgb-numbers{flex-direction:column}.bg-rgb-field{max-width:100%}.bg-rgb-field input[type=number]{max-width:100%}}
+    
+    /* Template Selector */
+    .template-selector{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:24px;background:var(--bg2);padding:16px;border-radius:12px;border:1.5px solid var(--border)}
+    .template-card{cursor:pointer;padding:12px;background:var(--bg);border-radius:10px;border:1.5px solid var(--border);text-align:center;transition:all .2s;display:flex;flex-direction:column;gap:4px}
+    .template-card:hover{border-color:var(--accent);transform:translateY(-2px)}
+    .template-card.active{border-color:var(--accent);background:rgba(var(--accent-rgb),.05);box-shadow:0 4px 12px rgba(0,0,0,.1)}
+    .template-name{font-size:.85rem;font-weight:700;color:var(--text)}
+    .template-desc{font-size:.7rem;color:var(--muted)}
+    .template-icon{font-size:1.2rem;margin-bottom:4px}
     /* Face quality badges removed */
     /* Cropper guideline overlay */
     .guide-toggle{position:absolute;top:8px;right:8px;z-index:12;padding:5px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.5);color:#fff;font-size:.7rem;font-weight:600;font-family:inherit;cursor:pointer;transition:all .15s}
@@ -314,9 +323,25 @@
 
     <!-- STEP 2 -->
     <div class="step-panel" id="step1">
-      <h1 class="step-title">Adjust your photos</h1>
-      <p class="step-desc">Crop each photo and set copies. Use <strong>Background Color</strong> (center button) to change only each passport photo background.</p>
-      <h2 class="photos-block-title">Your photos</h2>
+      <h1 class="step-title">Select Format</h1>
+      <div class="template-selector" id="templateSelector">
+        <div class="template-card active" data-template="passport" title="Standard Passport: 35x45mm (4:5 ratio)">
+          <span class="template-icon">📄</span>
+          <span class="template-name">Passport</span>
+          <span class="template-desc">35x45mm (4:5)</span>
+        </div>
+        <div class="template-card" data-template="standard_id" title="Six ID photos on a 4x6 inch sheet">
+          <span class="template-icon">📑</span>
+          <span class="template-name">Standard ID</span>
+          <span class="template-desc">4x6" Grid (6 pcs)</span>
+        </div>
+        <div class="template-card" data-template="square" title="Square ID format: 1:1 ratio">
+          <span class="template-icon">⬜</span>
+          <span class="template-name">Square ID</span>
+          <span class="template-desc">1:1 Ratio</span>
+        </div>
+      </div>
+      <h2 class="photos-block-title">Adjust your photos</h2>
       <div id="photoRows"></div>
       <button class="finetune-toggle" id="finetuneBtn">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
@@ -501,6 +526,12 @@
       <div class="modal-img-wrap" style="position:relative">
         <img id="cropModalImage" src="" style="max-width:100%;display:block"/>
         <button class="guide-toggle active" id="guideToggle" type="button">📏 Guide</button>
+      </div>
+      <div class="btn-row" style="margin-top:16px;justify-content:center;gap:12px;margin-bottom:0">
+        <button type="button" class="btn-secondary" id="rotateLeft" style="padding:8px 12px;font-size:.85rem" title="Rotate left 90°">↩️ 90°</button>
+        <button type="button" class="btn-secondary" id="rotateRight" style="padding:8px 12px;font-size:.85rem" title="Rotate right 90°">↪️ 90°</button>
+        <button type="button" class="btn-secondary" id="fineRotateMinus" style="padding:8px 12px;font-size:1rem" title="Tilt -1°">− 1°</button>
+        <button type="button" class="btn-secondary" id="fineRotatePlus" style="padding:8px 12px;font-size:1rem" title="Tilt +1°">+ 1°</button>
       </div>
       <div class="modal-actions">
         <button class="btn-secondary" id="cancelCropBtn">Cancel</button>
@@ -947,6 +978,31 @@
       nEl.addEventListener('blur', commitNumber);
     });
 
+    var activeCropper = null;
+    var pendingCropId = null;
+    var currentAspectRatio = 0.8;
+    var template = 'passport';
+
+    // Handle Template Selection
+    document.querySelectorAll('.template-card').forEach(function(card) {
+      card.addEventListener('click', function() {
+        document.querySelectorAll('.template-card').forEach(function(c) { c.classList.remove('active'); });
+        card.classList.add('active');
+        template = card.dataset.template;
+        currentAspectRatio = parseFloat(card.dataset.ratio || 0.8);
+        
+        // Update fine-tune inputs for feedback (Passport/ID = 4:5, Square = 1:1)
+        if (template === 'square') {
+          $('width').value = 600; $('widthNum').value = 600;
+          $('height').value = 600; $('heightNum').value = 600;
+        } else {
+          $('width').value = 600; $('widthNum').value = 600;
+          $('height').value = 750; $('heightNum').value = 750;
+        }
+        showToast("Format switched to " + card.querySelector('.template-name').textContent, "success");
+      });
+    });
+
     $('finetuneBtn').addEventListener('click', function() {
       $('finetuneBtn').classList.toggle('open');
       $('finetunePanel').classList.toggle('open');
@@ -963,7 +1019,7 @@
       if (activeCropper) activeCropper.destroy();
       var guideVisible = true;
       activeCropper = new Cropper($('cropModalImage'), {
-        aspectRatio: 4 / 5, viewMode: 1, dragMode: 'move', autoCropArea: 1,
+        aspectRatio: currentAspectRatio, viewMode: 1, dragMode: 'move', autoCropArea: 1,
         ready: function() {
           var cropBox = document.querySelector('.cropper-crop-box');
           if (cropBox) {
@@ -974,14 +1030,18 @@
             ov.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:10;transition:opacity .2s';
             ov.innerHTML =
               '<svg viewBox="0 0 400 500" preserveAspectRatio="none" style="width:100%;height:100%">' +
-              '<ellipse cx="200" cy="180" rx="90" ry="120" stroke="rgba(255,255,255,.4)" stroke-width="1.5" stroke-dasharray="8 5" fill="none"/>' +
+              '<!-- Strict ID/Passport Guide: 72.5% head height -->' +
+              '<ellipse cx="200" cy="181" rx="90" ry="181" stroke="rgba(255,255,255,.4)" stroke-width="1.5" stroke-dasharray="8 5" fill="none"/>' +
               '<line x1="200" y1="10" x2="200" y2="490" stroke="rgba(255,255,255,.2)" stroke-width="1" stroke-dasharray="4 6"/>' +
-              '<line x1="50" y1="210" x2="350" y2="210" stroke="rgba(255,255,255,.35)" stroke-width="1" stroke-dasharray="6 4"/>' +
-              '<line x1="0" y1="35" x2="400" y2="35" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
-              '<line x1="100" y1="310" x2="300" y2="310" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
-              '<text x="354" y="207" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Eyes</text>' +
-              '<text x="356" y="32" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Top</text>' +
-              '<text x="304" y="307" fill="rgba(255,255,255,.55)" font-size="9" font-family="DM Sans,sans-serif">Chin</text>' +
+              '<!-- Eyes: Slightly above center -->' +
+              '<line x1="50" y1="215" x2="350" y2="215" stroke="rgba(255,255,255,.35)" stroke-width="1" stroke-dasharray="6 4"/>' +
+              '<!-- Top of head: 6.5% space -->' +
+              '<line x1="0" y1="32.5" x2="400" y2="32.5" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
+              '<!-- Chin/Neck base -->' +
+              '<line x1="100" y1="395" x2="300" y2="395" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="6 4"/>' +
+              '<text x="354" y="212" fill="rgba(255,255,255,0.6)" font-size="9" font-family="DM Sans,sans-serif">Eyes</text>' +
+              '<text x="356" y="29" fill="rgba(255,255,255,0.6)" font-size="9" font-family="DM Sans,sans-serif">Top</text>' +
+              '<text x="304" y="392" fill="rgba(255,255,255,0.6)" font-size="9" font-family="DM Sans,sans-serif">Chin</text>' +
               '<text x="204" y="495" fill="rgba(255,255,255,.4)" font-size="8" font-family="DM Sans,sans-serif">Center</text>' +
               '</svg>';
             cropBox.appendChild(ov);
@@ -994,11 +1054,17 @@
         gt.onclick = function() {
           guideVisible = !guideVisible;
           gt.classList.toggle('active', guideVisible);
-          var gi = document.getElementById('cropGuideInner');
-          if (gi) gi.style.opacity = guideVisible ? '1' : '0';
-        };
-      }
-    }
+          }
+        }
+      });
+
+      // Rotation Handlers
+      $('rotateLeft').onclick = function() { activeCropper.rotate(-90); };
+      $('rotateRight').onclick = function() { activeCropper.rotate(90); };
+      $('fineRotateMinus').onclick = function() { activeCropper.rotate(-1); };
+      $('fineRotatePlus').onclick = function() { activeCropper.rotate(1); };
+
+      var gt = $('guideToggle');
 
     $('confirmCropBtn').addEventListener('click', function() {
       if (!activeCropper || pendingCropId === null) return;
@@ -1068,6 +1134,7 @@
       formData.append('bg_r', bg.r);
       formData.append('bg_g', bg.g);
       formData.append('bg_b', bg.b);
+      formData.append('template', template);
 
       fetch('/process', { method: 'POST', body: formData, credentials: 'same-origin' })
         .then(function(response) {
