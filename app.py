@@ -646,10 +646,11 @@ def _center_subject_in_passport_frame(
         s_body_vert = (frame_h * 0.81) / max(1, bh)
         # Target head size: 70% of frame height
         s_head_vert = (frame_h * 0.70) / max(1, head_height)
+        # Target horizontal width: strict max of 85% width to lock shoulder framing
+        s_body_horiz = (frame_w * 0.85) / max(1, bw)
         
-        # We will use the smaller scale to ensure we "show head, shoulders, and mid-chest"
-        # and "Face should NOT be zoomed in"
-        scale = min(s_body_vert, s_head_vert)
+        # We will use the strictly minimum scale to ensure no dimensional crop
+        scale = min(s_body_vert, s_head_vert, s_body_horiz)
 
         new_w = max(1, int(subject_rgb.width * scale))
         new_h = max(1, int(subject_rgb.height * scale))
@@ -673,7 +674,8 @@ def _center_subject_in_passport_frame(
         # Run the same logic
         s_body_vert = (frame_h * 0.81) / max(1, bh)
         s_head_vert = (frame_h * 0.70) / max(1, head_height)
-        scale = min(s_body_vert, s_head_vert)
+        s_body_horiz = (frame_w * 0.85) / max(1, bw)
+        scale = min(s_body_vert, s_head_vert, s_body_horiz)
 
         new_w = max(1, int(subject_rgb.width * scale))
         new_h = max(1, int(subject_rgb.height * scale))
@@ -940,8 +942,11 @@ def process():
     if not aid:
         return {"error": "Unauthorized"}, 401
 
-    passport_width = int(request.form.get("width", 390))
-    passport_height = int(request.form.get("height", 480))
+    requested_width = int(request.form.get("width", 600))
+    # Maintain strict 4:5 aspect ratio at all resolutions (e.g. 600x750, 1200x1500)
+    # This guarantees the composition and framing never shifts when zooming or resizing.
+    passport_width = requested_width
+    passport_height = int(requested_width * 1.25)
     border = int(request.form.get("border", 2))
     spacing = int(request.form.get("spacing", 10))
     bg_rgb = _parse_bg_rgb(request.form)
