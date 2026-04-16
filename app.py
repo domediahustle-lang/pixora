@@ -39,6 +39,14 @@ def no_store_html_index(response):
 REMOVE_BG_API_KEY = os.getenv("REMOVE_BG_API_KEY")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
 
+# Startup verification logging
+def _log_key(name, value):
+    if not value: print(f"CONFIG: {name} is MISSING")
+    else: print(f"CONFIG: {name} is present ({value[:4]}...)")
+
+_log_key("REMOVE_BG_API_KEY", REMOVE_BG_API_KEY)
+_log_key("CLOUDINARY_API_KEY", os.getenv("CLOUDINARY_API_KEY"))
+
 cloudinary.config(
     cloud_name=os.getenv("CLOUDINARY_CLOUD_NAME"),
     api_key=os.getenv("CLOUDINARY_API_KEY"),
@@ -421,22 +429,28 @@ def _center_subject_in_passport_frame(
     body_cx = (x0 + x1) / 2.0
 
     # ── Framing Logic ──
+    # Check if we are in fallback mode (no background removed)
+    is_fallback = (bbox == (0, 0, subject_rgb.width, subject_rgb.height))
+    
     # We estimate the head height as roughly 35% of the total visible body height
     # to ensure consistency with Path A's previous targets.
     est_head_height = bh * 0.35
     
     # Requirement: Head (chin to top) = 70–75% of total image height
-    s_head_vert = (frame_h * 0.725) / max(1, est_head_height)
+    # In fallback, we use a more conservative scale to avoid extreme zooms on backgrounds
+    target_head_prop = 0.50 if is_fallback else 0.725
+    s_head_vert = (frame_h * target_head_prop) / max(1, est_head_height)
     
     # Requirement: Bottom space below chest = 10–15%
-    # Target 85% vertical body fit (allowing ~15% for bottom space + head)
-    s_body_vert = (frame_h * 0.85) / max(1, bh)
+    # If no background removal, we want the whole image to fit reasonably (95%)
+    target_body_prop = 0.95 if is_fallback else 0.85
+    s_body_vert = (frame_h * target_body_prop) / max(1, bh)
     
-    # Target horizontal fit: equal spacing on left and right (75% coverage)
-    s_body_horiz = (frame_w * 0.75) / max(1, bw)
+    # Target horizontal fit: equal spacing on left and right
+    target_horiz_prop = 0.95 if is_fallback else 0.75
+    s_body_horiz = (frame_w * target_horiz_prop) / max(1, bw)
     
     # Use the minimum scale to ensure no dimensional clipping
-    # Note: For ID standards, s_head_vert usually dominates.
     scale = min(s_head_vert, s_body_vert, s_body_horiz)
 
     new_w = max(1, int(subject_rgb.width * scale))
@@ -716,6 +730,16 @@ def process():
         "attachment; filename=passport-sheet.pdf"
     )
     return response
+
+
+@app.route("/api/config-status")
+def config_status():
+    """Diagnostic endpoint to check if API keys are configured."""
+    return jsonify({
+        "remove_bg": bool(REMOVE_BG_API_KEY),
+        "cloudinary": bool(os.getenv("CLOUDINARY_API_KEY")),
+        "db": use_turso
+    })
 
 
 if __name__ == "__main__":

@@ -165,6 +165,11 @@
     .bg-preview-cell{border:2px solid #1a1a1a;border-radius:3px;aspect-ratio:384/472;overflow:hidden;background:transparent}
     .bg-preview-cell img{width:100%;height:100%;object-fit:cover;display:block;opacity:.92}
     .bg-preview-placeholder{font-size:.65rem;color:var(--muted);text-align:center;padding:12px;line-height:1.4}
+    .config-alert{margin-bottom:24px;padding:14px 18px;background:var(--accent-light);border:1.5px solid var(--accent);border-radius:12px;display:flex;align-items:center;gap:14px;animation:slideDown .4s ease}
+    @keyframes slideDown{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:translateY(0)}}
+    .config-alert .alert-icon{font-size:1.4rem;flex-shrink:0}
+    .config-alert .alert-content{font-size:.88rem;color:var(--text);line-height:1.45}
+    .config-alert code{background:rgba(0,0,0,.04);padding:2px 4px;border-radius:4px;font-family:monospace;font-size:.82rem;font-weight:600}
     .finetune-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
     .finetune-field label.finetune-label-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.75rem;font-weight:500;color:var(--muted);margin-bottom:8px}
     .finetune-field label.finetune-label-row .finetune-label-text{color:var(--muted)}
@@ -271,6 +276,15 @@
       <div class="step-dot" data-step="1"></div>
       <div class="step-line" data-line="1"></div>
       <div class="step-dot" data-step="2"></div>
+    </div>
+    
+    <!-- DIAGNOSTICS -->
+    <div id="configAlert" class="config-alert" style="display:none">
+      <div class="alert-icon">⚠️</div>
+      <div class="alert-content">
+        <strong>Background removal is unconfigured.</strong> 
+        Please add your <code>REMOVE_BG_API_KEY</code> to the <code>.env</code> file or Vercel dashboard.
+      </div>
     </div>
 
     <!-- STEP 1 -->
@@ -1123,6 +1137,17 @@
         console.error(err);
         showToast("Couldn't send. Try again.", "error");
       }).finally(function() { btn.disabled = false; btn.textContent = 'Send'; });
+    });
+    window.addEventListener('DOMContentLoaded', function() {
+      // Check API config status
+      fetch('/api/config-status')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (data && !data.remove_bg) {
+            $('configAlert').style.display = 'flex';
+          }
+        })
+        .catch(function(err) { console.error("Config check failed", err); });
     });
   </script>
 </body>
