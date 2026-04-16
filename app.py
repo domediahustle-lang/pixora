@@ -630,14 +630,16 @@ def _center_subject_in_passport_frame(
         # User constraint: "Place the face exactly at the horizontal center"
         center_x = face_cx
 
-        # Constraints: 
-        # - "Face should occupy 35–45% of frame" -> 40%
-        # - "Both shoulders equally visible" -> target 80% width for shoulders
-        # - "10–15% space below chest" -> target 85% vertical body fit
-        s_face   = (frame_h * 0.40) / head_height
-        s_horiz  = (frame_w * 0.80) / max(1, bw)
-        s_vert   = (frame_h * 0.85) / max(1, bh)
-        scale    = min(s_face, s_horiz, s_vert, 2.5)
+        # Constraints to zoom out and ensure no cropping:
+        # - Subject should appear slightly smaller in frame (smaller face ratio vs frame).
+        # - Add space on left and right sides (target 75% body width fit).
+        # - Add space above head and below chest (target 75% vertical body fit).
+        s_face   = (frame_h * 0.25) / max(1, head_height)
+        s_horiz  = (frame_w * 0.75) / max(1, bw)
+        s_vert   = (frame_h * 0.75) / max(1, bh)
+        
+        # Taking the absolute minimum ensures no crop and preserves proportions
+        scale    = min(s_face, s_horiz, s_vert)
 
         new_w = max(1, int(subject_rgb.width * scale))
         new_h = max(1, int(subject_rgb.height * scale))
@@ -645,9 +647,17 @@ def _center_subject_in_passport_frame(
         resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
         resized_rgb   = _enhance_subject(resized_rgb)
 
-        # "Maintain 5–10% space above the head" -> precisely 7.5%
-        paste_y = int(round(frame_h * 0.075 - y0 * scale))
+        # Space above head: target ~15% margin
+        paste_y = int(round(frame_h * 0.15 - y0 * scale))
         paste_x = int(round(frame_w / 2.0 - center_x * scale))
+
+        # Clamp offsets to guarantee the bounding box does NOT exceed frame boundaries
+        if paste_x + int(x0 * scale) < 0:
+            paste_x = -int(x0 * scale) + int(frame_w * 0.05)
+        if paste_x + int(x1 * scale) > frame_w:
+            paste_x = frame_w - int(x1 * scale) - int(frame_w * 0.05)
+        if paste_y + int(y1 * scale) > frame_h:
+            paste_y = frame_h - int(y1 * scale) - int(frame_h * 0.05)
         
     else:
         # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -656,11 +666,12 @@ def _center_subject_in_passport_frame(
         center_x = body_cx
         head_height = bh * 0.30  # Estimate head is top 30%
 
-        # Run exact same logical constraints based on estimates
-        s_face   = (frame_h * 0.40) / head_height
-        s_horiz  = (frame_w * 0.80) / max(1, bw)
-        s_vert   = (frame_h * 0.85) / max(1, bh)
-        scale    = min(s_face, s_horiz, s_vert, 2.5)
+        # Run same uncropped zoomed-out logic
+        s_face   = (frame_h * 0.25) / max(1, head_height)
+        s_horiz  = (frame_w * 0.75) / max(1, bw)
+        s_vert   = (frame_h * 0.75) / max(1, bh)
+        
+        scale    = min(s_face, s_horiz, s_vert)
 
         new_w = max(1, int(subject_rgb.width * scale))
         new_h = max(1, int(subject_rgb.height * scale))
@@ -668,9 +679,17 @@ def _center_subject_in_passport_frame(
         resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
         resized_rgb   = _enhance_subject(resized_rgb)
 
-        # 7.5% margin above
-        paste_y = int(round(frame_h * 0.075 - y0 * scale))
+        # Space above head: target ~15% margin
+        paste_y = int(round(frame_h * 0.15 - y0 * scale))
         paste_x = int(round(frame_w / 2.0 - center_x * scale))
+
+        # Clamp offsets to guarantee the bounding box does NOT exceed frame boundaries
+        if paste_x + int(x0 * scale) < 0:
+            paste_x = -int(x0 * scale) + int(frame_w * 0.05)
+        if paste_x + int(x1 * scale) > frame_w:
+            paste_x = frame_w - int(x1 * scale) - int(frame_w * 0.05)
+        if paste_y + int(y1 * scale) > frame_h:
+            paste_y = frame_h - int(y1 * scale) - int(frame_h * 0.05)
 
     # ── Debug log ──
     with open("debug_frame.txt", "a") as f:
