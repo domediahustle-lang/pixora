@@ -456,13 +456,13 @@ def _center_subject_in_passport_frame(
 
     head_h = max(1, chin_y - crown_y)
 
-    # ── 3. FORCED EXPANSION CALCULATIONS ──
-    # Rule: Expand Top +15%, Bottom +35% (MANDATORY)
-    # This moves the image UP in the frame
-    exp_top    = head_h * 0.15
-    exp_bottom = head_h * 0.35
+    # ── 3. MANDATORY EXPANSION CALCULATIONS ──
+    # Rule: Expand Top +20%, Bottom +30% (MANDATORY)
+    # Result: Eyes sit at exactly 40% from top of frame
+    exp_top    = head_h * 0.20
+    exp_bottom = head_h * 0.30
 
-    # Rule: Ensure chest/shoulders visibility
+    # Rule: Ensure chest/shoulders visibility (Always zoom OUT if missing)
     chest_y = chin_y + head_h * 0.65
     target_bottom = max(chin_y + exp_bottom, chest_y + (head_h * 0.15))
     

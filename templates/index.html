@@ -1833,18 +1833,18 @@
       eyeY = fT + faceH * 0.38;
     }
 
-    // ── 2. BUILD SAFE FRAME (FORCED EXPANSION) ──
-    // Rule: Detect forehead/crown (20% above detector box)
+    // ── 2. HEAD ANATOMY ──
+    // Forehead/crown: 20% above the detector box
     const crownY  = fT  - faceH * 0.20;
     const chinY   = fB;
     const headH   = chinY - crownY;
 
-    // Rule: Expand Top +15%, Bottom +35% (MANDATORY)
-    // This moves the image UP in the frame
-    let expTop    = headH * 0.15;
-    let expBottom = headH * 0.35;
+    // ── 3. MANDATORY EXPANSION (+20% Top / +30% Bottom) ──
+    // This anchors eyes at exactly 40% of the vertical frame.
+    let expTop    = headH * 0.20;
+    let expBottom = headH * 0.30;
 
-    // Rule: If chest not visible, expand MORE
+    // Rule: Always zoom OUT if chest/shoulders missing
     const chestY = chinY + headH * 0.65; // Estimated upper chest
     const targetBottom = Math.max(chinY + expBottom, chestY + (headH * 0.15));
     
@@ -1852,12 +1852,10 @@
     const cropBottom = targetBottom;
     const finalH     = cropBottom - cropTop;
 
-    // Rule: Maintain Aspect Ratio Fit
+    // Rule: Adjust zoom and position instead of cutting center
     const finalW     = finalH * frameAR;
     const cropLeft   = faceCX - finalW / 2;
 
-    // Rule: Override center-based auto crop
-    // We strictly use the calculated cropTop/cropBottom to anchor the head in the top half
     return { 
       x: cropLeft, 
       y: cropTop,
