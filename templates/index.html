@@ -1629,6 +1629,8 @@
     state.croppedUrl = null;
     renderPhotoGrid();
     updatePreview();
+    // Kick off face-model preload NOW so it's ready by the time user reaches crop step
+    _ensureFaceModel().catch(() => {});
   }
 
   function removePhoto(id) {
@@ -1769,36 +1771,37 @@
     return _faceModel;
   }
 
-  async function _detectFace(imgSrc, imgW, imgH) {
-    // Method 1: Browser native FaceDetector (Chrome)
+  async function _detectFace(imgSrc) {
+    // Method 1: Browser native FaceDetector (Chrome desktop)
     if ('FaceDetector' in window) {
       try {
         const el = new Image();
-        el.src = imgSrc;
-        await new Promise(r => { el.complete ? r() : (el.onload = r, el.onerror = r); });
+        await new Promise((res, rej) => { el.onload = res; el.onerror = rej; el.src = imgSrc; });
         const detector = new FaceDetector({ maxDetectedFaces: 1, fastMode: false });
         const faces = await detector.detect(el);
         if (faces.length > 0) {
           const b = faces[0].boundingBox;
-          return { fL: b.left, fT: b.top, fR: b.left + b.width, fB: b.top + b.height, iW: el.naturalWidth, iH: el.naturalHeight };
+          return { fL: b.left, fT: b.top, fR: b.left + b.width, fB: b.top + b.height,
+                   iW: el.naturalWidth, iH: el.naturalHeight };
         }
-      } catch(e) { /* fall through */ }
+      } catch(e) { /* fall through to BlazeFace */ }
     }
-    // Method 2: BlazeFace (TF.js)
+    // Method 2: BlazeFace (TF.js) — model must already be loaded (preloaded on photo select)
     const model = await _ensureFaceModel();
     if (!model) return null;
     const img = new Image();
-    img.src = imgSrc;
-    await new Promise(r => { img.complete ? r() : (img.onload = r, img.onerror = r); });
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = imgSrc; });
     const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth || imgW;
-    canvas.height = img.naturalHeight || imgH;
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
     canvas.getContext('2d').drawImage(img, 0, 0);
-    const preds = await model.estimateFaces(canvas, false);
+    let preds;
+    try { preds = await model.estimateFaces(canvas, false); }
+    catch(e) { console.warn('BlazeFace inference error:', e); return null; }
     if (!preds || preds.length === 0) return null;
     const f = preds[0];
-    const tl = Array.isArray(f.topLeft) ? f.topLeft : [f.topLeft[0], f.topLeft[1]];
-    const br = Array.isArray(f.bottomRight) ? f.bottomRight : [f.bottomRight[0], f.bottomRight[1]];
+    const tl = [f.topLeft[0],    f.topLeft[1]];
+    const br = [f.bottomRight[0], f.bottomRight[1]];
     return { fL: tl[0], fT: tl[1], fR: br[0], fB: br[1], iW: canvas.width, iH: canvas.height };
   }
 
@@ -1937,10 +1940,10 @@
     activeCropper = new Cropper(img, {
       aspectRatio: ar,
       initialAspectRatio: ar,
-      viewMode: 1,            // image FITS in container — user sees full context
+      viewMode: 1,
       dragMode: 'move',
       autoCropArea: 0.88,
-      background: true,       // show checkerboard outside canvas (helpful context)
+      background: true,
       fillColor: '#f0f0f0',
       guides: true,
       center: true,
@@ -1954,14 +1957,27 @@
       cropBoxResizable: false,
       minCropBoxWidth: 60,
       minCropBoxHeight: 60,
-      ready() {
-        // Zoom canvas to show full image in context
+      async ready() {
         zoomToFitImage();
-        // Auto face-detect and frame
-        runAutoAdjust(true);
+        // Show status while model loads
+        const btn = $('autoAdjustBtn');
+        if (_faceModelLoading) {
+          const origHTML = btn.innerHTML;
+          btn.innerHTML = '<span class="spin-inline"></span> Loading AI…';
+          btn.disabled = true;
+          // Wait until model finishes loading (max 15s)
+          let waited = 0;
+          while (_faceModelLoading && waited < 15000) {
+            await new Promise(r => setTimeout(r, 300));
+            waited += 300;
+          }
+          btn.innerHTML = origHTML;
+          btn.disabled = false;
+        }
+        // Now run auto-adjust
+        await runAutoAdjust(true);
       },
       crop() {
-        // Live-sync the right-panel preview to the current crop
         debouncedSyncPreview();
       },
       zoom(e) {
