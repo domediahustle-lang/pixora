@@ -1875,14 +1875,30 @@
   function syncCropPreview() {
     if (!activeCropper) return;
     try {
-      const fillColor = `rgb(${state.bgR},${state.bgG},${state.bgB})`;
+      const bgColor = `rgb(${state.bgR},${state.bgG},${state.bgB})`;
+
+      // Method 1: Use CropperJS getCroppedCanvas with fillColor
       const canvas = activeCropper.getCroppedCanvas({
         width: 360, height: Math.round(360 * state.frameH / state.frameW),
-        fillColor,
+        fillColor: bgColor,
         imageSmoothingQuality: 'high'
       });
       if (!canvas) return;
-      $('previewImg').src = canvas.toDataURL('image/jpeg', 0.9);
+
+      // Method 2: Re-draw on a fresh canvas to guarantee bg fill
+      // (CropperJS fillColor can fail for out-of-bounds crops on some browsers)
+      const w = canvas.width, h = canvas.height;
+      const finalCanvas = document.createElement('canvas');
+      finalCanvas.width = w;
+      finalCanvas.height = h;
+      const ctx = finalCanvas.getContext('2d');
+      // Fill with bg color FIRST
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, w, h);
+      // Draw the cropped image ON TOP (transparent areas show bg color)
+      ctx.drawImage(canvas, 0, 0);
+
+      $('previewImg').src = finalCanvas.toDataURL('image/jpeg', 0.92);
       $('previewImg').style.display = 'block';
       $('previewPlaceholder').style.display = 'none';
     } catch(e) { /* canvas tainted or not ready */ }
@@ -1985,6 +2001,7 @@
           // zoom out so the full crop box is visible
           setTimeout(() => {
             zoomToFitCrop();
+            _updateCropperBgColor();
             syncCropPreview();
           }, 80);
         }, 100);
@@ -2017,9 +2034,8 @@
       initialAspectRatio: ar,
       viewMode: 0,
       dragMode: 'move',
-      autoCropArea: 1.0,          // start at 100% — full image visible, no center-only crop
+      autoCropArea: 1.0,
       background: true,
-      fillColor: `rgb(${state.bgR},${state.bgG},${state.bgB})`,
       guides: true,
       center: true,
       highlight: true,
@@ -2034,11 +2050,9 @@
       minCropBoxHeight: 60,
       async ready() {
         zoomToFitImage();
-        // Set full-image crop immediately so nothing is hidden
         _setFullImageCrop();
 
-        // Style cropper background to show bg color instead of checkerboard
-        // This makes out-of-bounds areas (e.g. 2x2 on portrait) look correct
+        // Style ALL cropper layers to show bg color instead of checkerboard
         _updateCropperBgColor();
 
         // Show status while AI model loads
@@ -2094,15 +2108,20 @@
      Replaces ugly checkerboard with the actual bg color for out-of-bounds areas. */
   function _updateCropperBgColor() {
     const bgCSS = `rgb(${state.bgR},${state.bgG},${state.bgB})`;
-    // Override the cropper's checkerboard background
+    // Override ALL cropper layers — checkerboard, canvas, wrap-box, container
     document.querySelectorAll('.cropper-bg').forEach(el => {
       el.style.backgroundImage = 'none';
       el.style.backgroundColor = bgCSS;
     });
-    // Also set the cropper container/canvas background
     document.querySelectorAll('.cropper-canvas').forEach(el => {
       el.style.backgroundColor = bgCSS;
     });
+    document.querySelectorAll('.cropper-wrap-box').forEach(el => {
+      el.style.backgroundColor = bgCSS;
+    });
+    // Also override the crop-img-area container itself
+    const cropArea = $('cropImgArea');
+    if (cropArea) cropArea.style.backgroundColor = bgCSS;
   }
 
   /* ── STEP 3: Background ── */
