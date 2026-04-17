@@ -413,7 +413,8 @@ def _center_subject_in_passport_frame(
 ) -> Image.Image:
     """
     Symmetrically aligns and centers the subject within an ID frame
-    using strict ICAO-style framing rules (65% head height, 40% eye level).
+    using strict ICAO-style framing rules (65% head height, 40% eye level)
+    while enforcing strict boundary constraints to avoid "checkerboard" gaps.
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
@@ -439,9 +440,6 @@ def _center_subject_in_passport_frame(
         fb = f.get("bounding_box", {})
         lm = f.get("landmarks", {})
         if fb and lm:
-            # Cloudinary landmarks are often normalized; assume they match subject_rgb pixel space
-            # but usually we might need to verify coordinates. 
-            # If coordinates are missing, we stick to bbox estimates.
             f_top = fb.get("top", y0)
             f_h   = fb.get("height", bh * 0.5)
             crown_y = f_top - f_h * 0.20
@@ -458,34 +456,52 @@ def _center_subject_in_passport_frame(
 
     # ── 3. PRIMARY CROP: Head = 66% of frame, Eyes at 40% ──
     crop_h = head_h / 0.66
-    crop_top = eye_y - 0.40 * crop_h
+    crop_top_des = eye_y - 0.40 * crop_h
 
     # ── 4. SHOULDER SAFETY CHECK ──
-    # Upper shoulders sit ~35% of head-height below chin.
-    # If they'd fall below 90% of frame → zoom out to include them.
     shoulder_y = chin_y + head_h * 0.35
-    shoulder_pos = (shoulder_y - crop_top) / crop_h
+    shoulder_pos = (shoulder_y - crop_top_des) / crop_h
     if shoulder_pos > 0.90:
-        crop_h = (shoulder_y - crop_top) / 0.88
+        crop_h = (shoulder_y - crop_top_des) / 0.88
+    
+    # ── 5. STRICT BOUNDARY CONSTRAINTS ──
+    # Zoom in (reduce crop_h) if the box would overflow image boundaries
+    frame_ar = frame_w / frame_h
+    crop_w_target = crop_h * frame_ar
+    if crop_w_target > subject_rgb.width:
+        crop_h = subject_rgb.width / frame_ar
+    if crop_h > subject_rgb.height:
+        crop_h = subject_rgb.height
     
     final_h = crop_h
+    final_w = final_h * frame_ar
     scale = frame_h / final_h
+    
+    # Target positions in original image space
+    # Vertical: Anchor eyes at 40% if possible, otherwise clamp
+    final_top = eye_y - 0.40 * final_h
+    final_top = max(0, min(final_top, subject_rgb.height - final_h))
+    
+    # Horizontal: Center on body_cx, clamped to bounds
+    final_left = body_cx - final_w / 2.0
+    final_left = max(0, min(final_left, subject_rgb.width - final_w))
+
+    # Resize entire image
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
     
     resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
-    # ── 5. COMPOSITE ──
-    # Horizontal: center of subject aligns to center of frame
-    paste_x = int(frame_w / 2.0 - body_cx * scale)
-    # Vertical: top of calculated crop area aligns to top of frame
-    paste_y = int(-crop_top * scale)
+    # ── 6. COMPOSITE ──
+    paste_x = int(-final_left * scale)
+    paste_y = int(-final_top * scale)
 
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
 
     return frame
+
 
 
 def process_single_image(
