@@ -1837,27 +1837,30 @@
     }
 
     // ── 2. HEAD ANATOMY ──
-    const crownY = fT - faceH * 0.20;
-    const chinY  = fB;
-    const headH  = chinY - crownY;
+    const crownY = fT - faceH * 0.20;  // hair/crown above detector box
+    const chinY  = fB;                   // chin = bottom of detector box
+    const headH  = chinY - crownY;       // full head height (hair to chin)
 
-    // ── 3. PRIMARY CROP: Head = 66% of frame, Eyes at 40% ──
-    let cropH   = headH / 0.66;
-    let cropTop = eyeY - 0.40 * cropH;
+    // ── 3. PRIMARY CROP ──
+    // Head = 55% of frame height (US/ICAO standard range: 50-69%)
+    // Eyes at 38% from top — leaves ~7% above head and ~45% below chin
+    // This guarantees neck + upper chest + shoulder visibility.
+    let cropH   = headH / 0.55;
+    let cropTop = eyeY - 0.38 * cropH;
 
-    // ── 4. SHOULDER SAFETY CHECK ──
-    const shoulderY   = chinY + headH * 0.35;
-    const shoulderPos = (shoulderY - cropTop) / cropH;
-    if (shoulderPos > 0.90) {
-      cropH = (shoulderY - cropTop) / 0.88;
-      // Re-anchor eyes at 40% after expanding
-      cropTop = eyeY - 0.40 * cropH;
+    // ── 4. SHOULDER / CHEST SAFETY CHECK ──
+    // Upper chest sits ~50% of head-height below chin.
+    // If it would fall below 92% of frame → expand to include it.
+    const chestY      = chinY + headH * 0.50;
+    const chestPos    = (chestY - cropTop) / cropH;
+    if (chestPos > 0.92) {
+      cropH   = (chestY - cropTop) / 0.90;
+      cropTop = eyeY - 0.38 * cropH;  // re-anchor eyes
     }
 
     // ── 5. FIT INTO ASPECT RATIO ──
     // Allow crop to extend beyond image bounds — CropperJS fillColor
     // and the backend composite will fill those areas with bg_rgb.
-    // This preserves correct head-to-frame ratio for all aspect ratios.
     const cropW    = cropH * frameAR;
     const cropLeft = faceCX - cropW / 2;
 

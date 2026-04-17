@@ -454,17 +454,21 @@ def _center_subject_in_passport_frame(
 
     head_h = max(1, chin_y - crown_y)
 
-    # ── 3. PRIMARY CROP: Head = 66% of frame, Eyes at 40% ──
-    crop_h = head_h / 0.66
-    crop_top = eye_y - 0.40 * crop_h
+    # ── 3. PRIMARY CROP ──
+    # Head = 55% of frame height (US/ICAO standard range: 50-69%)
+    # Eyes at 38% from top — leaves ~7% above head and ~45% below chin
+    # This guarantees neck + upper chest + shoulder visibility.
+    crop_h = head_h / 0.55
+    crop_top = eye_y - 0.38 * crop_h
 
-    # ── 4. SHOULDER SAFETY CHECK ──
-    shoulder_y = chin_y + head_h * 0.35
-    shoulder_pos = (shoulder_y - crop_top) / crop_h
-    if shoulder_pos > 0.90:
-        crop_h = (shoulder_y - crop_top) / 0.88
-        # Re-anchor eyes at 40% after expanding
-        crop_top = eye_y - 0.40 * crop_h
+    # ── 4. SHOULDER / CHEST SAFETY CHECK ──
+    # Upper chest sits ~50% of head-height below chin.
+    # If it would fall below 92% of frame → expand to include it.
+    chest_y = chin_y + head_h * 0.50
+    chest_pos = (chest_y - crop_top) / crop_h
+    if chest_pos > 0.92:
+        crop_h = (chest_y - crop_top) / 0.90
+        crop_top = eye_y - 0.38 * crop_h  # re-anchor eyes
     
     # ── 5. FIT INTO ASPECT RATIO & COMPOSITE ──
     # Allow the crop region to extend beyond image boundaries.
