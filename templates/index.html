@@ -1462,7 +1462,7 @@
   console.log('📸 ProPhoto v2026-04-18-v6 loaded');
   const state = {
     photos: [],
-    nextId: 0,
+    nextId: 1,
     selectedId: null,
     croppedBlob: null,
     croppedUrl: null,
@@ -1510,7 +1510,7 @@
 
   function goToStep(step) {
     // Validate going forward requires upload
-    if (step > 0 && !state.selectedId) { showToast('Please upload and select a photo first.', 'error'); return; }
+    if (step > 0 && state.selectedId == null) { showToast('Please upload and select a photo first.', 'error'); return; }
 
     state.currentStep = step;
 
@@ -1634,7 +1634,7 @@
     const hasPhotos = state.photos.length > 0;
     $('photoGridWrap').classList.toggle('hidden', !hasPhotos);
     $('uploadHint').classList.toggle('hidden', !hasPhotos);
-    $('toStep1Btn').disabled = !state.selectedId;
+    $('toStep1Btn').disabled = state.selectedId == null;
   }
 
   function selectPhoto(id) {
@@ -2472,7 +2472,7 @@
 
   /* ── Step button wiring ── */
   $('toStep1Btn').addEventListener('click', () => {
-    if (!state.selectedId) { showToast('Please select a photo to continue.', 'error'); return; }
+    if (state.selectedId == null) { showToast('Please select a photo to continue.', 'error'); return; }
     goToStep(1);
   });
 
