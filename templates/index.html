@@ -1816,9 +1816,9 @@
 
   // ═══════════════════════════════════════════════════════════════════════════
   // PASSPORT FRAMING ENGINE
-  // Rule: eyes at 40% from top | chest at 90% from top
-  // Bottom expansion always > top margin
-  // Crop box may extend beyond image (filled with bg color)
+  // Primary: Head = 66% of frame height, Eyes anchored at 40% from top.
+  // Safety:  If upper shoulders would be cut, zoom out more.
+  // Rule:    NEVER zoom IN. NEVER center-crop. ALWAYS include shoulders.
   // ═══════════════════════════════════════════════════════════════════════════
   function _calcPassportCrop(det, frameAR) {
     const { fL, fT, fR, fB, iW, iH, landmarks } = det;
@@ -1826,6 +1826,7 @@
     const faceCX = (fL + fR) / 2;
 
     // ── 1. EYE LEVEL ──
+    // BlazeFace landmarks: [rightEye, leftEye, nose, mouth, rEar, lEar]
     let eyeY;
     if (landmarks && landmarks.length >= 2) {
       eyeY = (landmarks[0][1] + landmarks[1][1]) / 2;
@@ -1834,33 +1835,36 @@
     }
 
     // ── 2. HEAD ANATOMY ──
-    // Forehead/crown: 20% above the detector box
-    const crownY  = fT  - faceH * 0.20;
-    const chinY   = fB;
-    const headH   = chinY - crownY;
+    const crownY = fT - faceH * 0.20;   // hair/crown above detector box
+    const chinY  = fB;                    // chin = bottom of detector box
+    const headH  = chinY - crownY;        // full head height (hair to chin)
 
-    // ── 3. MANDATORY EXPANSION (+20% Top / +30% Bottom) ──
-    // This anchors eyes at exactly 40% of the vertical frame.
-    let expTop    = headH * 0.20;
-    let expBottom = headH * 0.30;
+    // ── 3. PRIMARY CROP: Head = 66% of frame, Eyes at 40% ──
+    // cropH = headH / 0.66  →  head occupies exactly 66% of total height
+    // cropTop = eyeY - 0.40 * cropH  →  eyes sit at exactly 40% from top
+    let cropH   = headH / 0.66;
+    let cropTop = eyeY - 0.40 * cropH;
 
-    // Rule: Always zoom OUT if chest/shoulders missing
-    const chestY = chinY + headH * 0.65; // Estimated upper chest
-    const targetBottom = Math.max(chinY + expBottom, chestY + (headH * 0.15));
-    
-    const cropTop    = crownY - expTop;
-    const cropBottom = targetBottom;
-    const finalH     = cropBottom - cropTop;
+    // ── 4. SHOULDER SAFETY CHECK ──
+    // Upper shoulders sit ~35% of head-height below chin.
+    // If they'd fall below 90% of frame → zoom out to include them.
+    const shoulderY   = chinY + headH * 0.35;
+    const shoulderPos = (shoulderY - cropTop) / cropH; // 0..1 position in frame
+    if (shoulderPos > 0.90) {
+      // Shoulders would be cut off — expand downward (zoom out)
+      cropH = (shoulderY - cropTop) / 0.88;
+      // cropTop stays the same — we only expand the bottom
+    }
 
-    // Rule: Adjust zoom and position instead of cutting center
-    const finalW     = finalH * frameAR;
-    const cropLeft   = faceCX - finalW / 2;
+    // ── 5. FIT INTO ASPECT RATIO ──
+    const cropW    = cropH * frameAR;
+    const cropLeft = faceCX - cropW / 2;
 
-    return { 
-      x: cropLeft, 
+    return {
+      x: cropLeft,
       y: cropTop,
-      width:  Math.max(finalW, 40),
-      height: Math.max(finalH, 40) 
+      width:  Math.max(cropW, 40),
+      height: Math.max(cropH, 40)
     };
   }
 

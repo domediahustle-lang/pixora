@@ -456,20 +456,19 @@ def _center_subject_in_passport_frame(
 
     head_h = max(1, chin_y - crown_y)
 
-    # ── 3. MANDATORY EXPANSION CALCULATIONS ──
-    # Rule: Expand Top +20%, Bottom +30% (MANDATORY)
-    # Result: Eyes sit at exactly 40% from top of frame
-    exp_top    = head_h * 0.20
-    exp_bottom = head_h * 0.30
+    # ── 3. PRIMARY CROP: Head = 66% of frame, Eyes at 40% ──
+    crop_h = head_h / 0.66
+    crop_top = eye_y - 0.40 * crop_h
 
-    # Rule: Ensure chest/shoulders visibility (Always zoom OUT if missing)
-    chest_y = chin_y + head_h * 0.65
-    target_bottom = max(chin_y + exp_bottom, chest_y + (head_h * 0.15))
+    # ── 4. SHOULDER SAFETY CHECK ──
+    # Upper shoulders sit ~35% of head-height below chin.
+    # If they'd fall below 90% of frame → zoom out to include them.
+    shoulder_y = chin_y + head_h * 0.35
+    shoulder_pos = (shoulder_y - crop_top) / crop_h
+    if shoulder_pos > 0.90:
+        crop_h = (shoulder_y - crop_top) / 0.88
     
-    crop_top = crown_y - exp_top
-    crop_bottom = target_bottom
-    final_h = crop_bottom - crop_top
-    
+    final_h = crop_h
     scale = frame_h / final_h
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
@@ -477,7 +476,7 @@ def _center_subject_in_passport_frame(
     resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
-    # ── 4. COMPOSITE ──
+    # ── 5. COMPOSITE ──
     # Horizontal: center of subject aligns to center of frame
     paste_x = int(frame_w / 2.0 - body_cx * scale)
     # Vertical: top of calculated crop area aligns to top of frame
