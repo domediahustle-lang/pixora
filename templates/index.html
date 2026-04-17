@@ -1781,40 +1781,61 @@
   }
 
   async function _detectFace(imgSrc) {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = imgSrc; });
+    const iW = img.naturalWidth;
+    const iH = img.naturalHeight;
+
     // Method 1: Browser native FaceDetector (Chrome desktop)
     if ('FaceDetector' in window) {
       try {
-        const el = new Image();
-        await new Promise((res, rej) => { el.onload = res; el.onerror = rej; el.src = imgSrc; });
         const detector = new FaceDetector({ maxDetectedFaces: 1, fastMode: false });
-        const faces = await detector.detect(el);
+        const faces = await detector.detect(img);
         if (faces.length > 0) {
           const b = faces[0].boundingBox;
+          console.log('Face detected via FaceDetector API');
           return { fL: b.left, fT: b.top, fR: b.left + b.width, fB: b.top + b.height,
-                   iW: el.naturalWidth, iH: el.naturalHeight };
+                   iW, iH };
         }
-      } catch(e) { /* fall through to BlazeFace */ }
+      } catch(e) { console.warn('FaceDetector API error:', e); }
     }
-    // Method 2: BlazeFace (TF.js) — model must already be loaded (preloaded on photo select)
-    const model = await _ensureFaceModel();
-    if (!model) return null;
-    const img = new Image();
-    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = imgSrc; });
-    const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    canvas.getContext('2d').drawImage(img, 0, 0);
-    let preds;
-    try { preds = await model.estimateFaces(canvas, false); }
-    catch(e) { console.warn('BlazeFace inference error:', e); return null; }
-    if (!preds || preds.length === 0) return null;
-    const f = preds[0];
-    const tl  = [f.topLeft[0],     f.topLeft[1]];
-    const br  = [f.bottomRight[0], f.bottomRight[1]];
-    // BlazeFace landmarks: [rightEye, leftEye, noseTip, mouthCenter, rightEar, leftEar]
-    const lm  = f.landmarks ? f.landmarks.map(p => [p[0], p[1]]) : null;
-    return { fL: tl[0], fT: tl[1], fR: br[0], fB: br[1],
-             iW: canvas.width, iH: canvas.height, landmarks: lm };
+
+    // Method 2: BlazeFace (TF.js)
+    try {
+      const model = await _ensureFaceModel();
+      if (model) {
+        const canvas = document.createElement('canvas');
+        canvas.width = iW;
+        canvas.height = iH;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        const preds = await model.estimateFaces(canvas, false);
+        if (preds && preds.length > 0) {
+          const f = preds[0];
+          const tl = [f.topLeft[0], f.topLeft[1]];
+          const br = [f.bottomRight[0], f.bottomRight[1]];
+          const lm = f.landmarks ? f.landmarks.map(p => [p[0], p[1]]) : null;
+          console.log('Face detected via BlazeFace');
+          return { fL: tl[0], fT: tl[1], fR: br[0], fB: br[1],
+                   iW, iH, landmarks: lm };
+        }
+      }
+    } catch(e) { console.warn('BlazeFace error:', e); }
+
+    // Method 3: HEURISTIC FALLBACK — estimate face from image proportions
+    // For typical portrait/selfie photos, the face is centered horizontally
+    // and sits in the upper portion of the image.
+    console.log('Using heuristic face estimation (AI unavailable)');
+    const estFaceW = iW * 0.40;   // face is ~40% of image width
+    const estFaceH = iH * 0.35;   // face is ~35% of image height
+    const estFaceL = (iW - estFaceW) / 2;  // centered horizontally
+    const estFaceT = iH * 0.10;            // starts at 10% from top
+    return {
+      fL: estFaceL,
+      fT: estFaceT,
+      fR: estFaceL + estFaceW,
+      fB: estFaceT + estFaceH,
+      iW, iH
+    };
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
