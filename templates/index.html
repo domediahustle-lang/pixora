@@ -652,16 +652,18 @@
     .preview-viewport {
       aspect-ratio: 3/4;
       position: relative; overflow: hidden;
-      transition: background-color .3s ease;
+      transition: background-color .2s ease;
       display: flex; align-items: center; justify-content: center;
+      padding: 10px;            /* always leave ring so bg color is visible */
     }
     .preview-viewport.square-format { aspect-ratio: 1/1; }
     .preview-photo {
       width: 100%; height: 100%;
-      object-fit: contain;          /* shows bg color around the photo */
+      object-fit: contain;
       object-position: center;
       display: block;
       transition: opacity var(--transition);
+      border-radius: 2px;
     }
     .preview-placeholder {
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -2011,6 +2013,7 @@
   /* ── STEP 3: Background ── */
   function applyBg(r, g, b) {
     state.bgR = r; state.bgG = g; state.bgB = b;
+    const rgb = `rgb(${r},${g},${b})`;
 
     // Sliders
     $('bgR').value = r; $('bgRVal').textContent = r;
@@ -2027,17 +2030,24 @@
       sw.classList.toggle('active', parseInt(sw.dataset.r) === r && parseInt(sw.dataset.g) === g && parseInt(sw.dataset.b) === b);
     });
 
-    // Live preview — update background on viewport immediately
+    // ⚡ INSTANT preview — set background on viewport ring immediately
     const vp = $('previewViewport');
-    if (vp) vp.style.backgroundColor = `rgb(${r},${g},${b})`;
+    if (vp) vp.style.backgroundColor = rgb;
+
+    // Update bg dot + label
     const dot = $('previewBgDot');
-    if (dot) dot.style.background = `rgb(${r},${g},${b})`;
+    if (dot) dot.style.background = rgb;
     const lbl = $('previewBgLabel');
     if (lbl) lbl.textContent = `${r},${g},${b}`;
 
-    // Show bg note when non-white color selected
+    // bg note (hide for near-white)
     const note = $('previewBgNote');
     if (note) note.style.display = (r < 250 || g < 250 || b < 250) ? 'block' : 'none';
+
+    // Keep cropper fillColor in sync (used for bg-fill padding on tight headshots)
+    if (activeCropper) {
+      try { activeCropper.replace(activeCropper.url); } catch(e) {}
+    }
 
     updatePreview();
   }
