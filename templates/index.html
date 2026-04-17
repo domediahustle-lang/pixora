@@ -1206,9 +1206,9 @@
       <h2 class="step-heading">Outfit</h2>
       <p class="step-sub">Add a professional clothing overlay. This enhances your ID photo presentation.</p>
 
-      <div class="outfit-coming-badge">
+      <div class="outfit-coming-badge" style="background:linear-gradient(135deg,#05966922,#10B98122);border-color:#059669;color:#059669;">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" style="width:12px;height:12px"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-        AI Tailoring — Beta · Smart fitting coming soon
+        AI Outfit — Powered by Cloudinary
       </div>
 
       <div class="outfit-grid">
@@ -1221,13 +1221,13 @@
         <div class="outfit-card" data-outfit="shirt" id="outfitShirt">
           <div class="outfit-icon">👔</div>
           <div class="outfit-name">Formal Shirt</div>
-          <div class="outfit-desc">Collar + button-down</div>
+          <div class="outfit-desc">White dress shirt</div>
           <div class="outfit-check">✓</div>
         </div>
         <div class="outfit-card" data-outfit="blazer" id="outfitBlazer">
           <div class="outfit-icon">🧥</div>
           <div class="outfit-name">Blazer</div>
-          <div class="outfit-desc">Smart professional</div>
+          <div class="outfit-desc">Professional jacket</div>
           <div class="outfit-check">✓</div>
         </div>
         <div class="outfit-card" data-outfit="suit" id="outfitSuit">
@@ -1239,7 +1239,7 @@
       </div>
 
       <div class="outfit-note">
-        <strong>Note:</strong> Outfit overlays are visual previews. The AI-powered fitting (realistic shadows, body alignment) is in development. Your uploaded clothing will always be preserved in the final output.
+        <strong>How it works:</strong> Our AI replaces clothing below the chin with professional attire while keeping your face perfectly unchanged. The outfit blends naturally with your photo's lighting and skin tone.
       </div>
 
       <div class="step-actions">
@@ -2382,6 +2382,7 @@
     fd.append('bg_r', state.bgR);
     fd.append('bg_g', state.bgG);
     fd.append('bg_b', state.bgB);
+    fd.append('outfit', state.outfit || 'none');
 
     try {
       const resp = await fetch('/process', { method: 'POST', body: fd, credentials: 'same-origin' });

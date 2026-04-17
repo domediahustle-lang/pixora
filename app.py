@@ -495,8 +495,67 @@ def _center_subject_in_passport_frame(
 
 
 
+# ── AI OUTFIT GENERATION (Cloudinary gen_replace) ──
+
+OUTFIT_PROMPTS = {
+    "shirt": "professional white formal dress shirt with clean collar, natural fabric folds, studio portrait lighting",
+    "blazer": "professional dark navy blazer jacket over white dress shirt, clean collar, natural fabric, studio lighting",
+    "suit": "professional dark formal business suit jacket with white dress shirt and dark silk tie, symmetrical collar, studio lighting",
+}
+
+
+def _apply_outfit_via_cloudinary(image_bytes: bytes, outfit_type: str) -> bytes:
+    """
+    Uses Cloudinary's Generative Replace to swap clothing with professional attire.
+    Returns the modified image bytes, or the original if transformation fails.
+    """
+    if outfit_type not in OUTFIT_PROMPTS:
+        return image_bytes
+
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    if not cloud_name or not os.getenv("CLOUDINARY_API_KEY"):
+        print("Cloudinary not configured — skipping outfit generation.")
+        return image_bytes
+
+    prompt = OUTFIT_PROMPTS[outfit_type]
+
+    try:
+        # Upload the original image (before bg removal) for outfit replacement
+        upload_result = cloudinary.uploader.upload(
+            BytesIO(image_bytes),
+            resource_type="image",
+        )
+        public_id = upload_result.get("public_id")
+        if not public_id:
+            raise ValueError("Upload failed — no public_id")
+
+        # Apply gen_replace: replace clothing area with professional outfit
+        transformed_url = cloudinary.utils.cloudinary_url(
+            public_id,
+            transformation=[
+                {"effect": f"gen_replace:from_clothing;to_{prompt}"},
+                {"quality": "auto:best"},
+                {"fetch_format": "png"},
+            ],
+        )[0]
+
+        # Download the transformed image
+        resp = requests.get(transformed_url, timeout=30)
+        if resp.status_code == 200 and len(resp.content) > 1000:
+            print(f"Outfit '{outfit_type}' applied successfully via Cloudinary.")
+            return resp.content
+        else:
+            print(f"Cloudinary gen_replace returned status {resp.status_code}. Using original.")
+            return image_bytes
+
+    except Exception as e:
+        print(f"Outfit generation failed: {e}. Using original image.")
+        return image_bytes
+
+
 def process_single_image(
-    input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int
+    input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int,
+    outfit: str = "none",
 ):
     # ── Pre-check: reject strongly side-facing before spending API credits ──
     if _HAS_CV2 and _HAS_NUMPY:
@@ -511,6 +570,10 @@ def process_single_image(
             raise
         except Exception:
             pass  # non-fatal; continue to API pipeline
+
+    # ── Apply AI outfit if selected (before bg removal for best blending) ──
+    if outfit and outfit != "none":
+        input_image_bytes = _apply_outfit_via_cloudinary(input_image_bytes, outfit)
 
     if not REMOVE_BG_API_KEY:
         print("REMOVE_BG_API_KEY missing. Using fallback (no background removal).")
@@ -679,6 +742,7 @@ def process():
     border = int(request.form.get("border", 2))
     spacing = int(request.form.get("spacing", 10))
     bg_rgb = _parse_bg_rgb(request.form)
+    outfit = request.form.get("outfit", "none")
     margin_x, margin_y, horizontal_gap = 20, 20, 20
 
     images_data = []
@@ -700,7 +764,8 @@ def process():
     for idx, (img_bytes, copies) in enumerate(images_data):
         try:
             img = process_single_image(
-                img_bytes, bg_rgb, passport_width, passport_height
+                img_bytes, bg_rgb, passport_width, passport_height,
+                outfit=outfit
             )
             img = ImageOps.expand(img, border=border, fill="black")
             passport_images.append((img, copies))
