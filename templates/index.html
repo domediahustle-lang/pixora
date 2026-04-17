@@ -1892,6 +1892,36 @@
     $('zoomVal').textContent = Math.round(Math.max(fit, 0.05) * 100) + '%';
   }
 
+  /* Default crop: cover the full image proportionally in the frame aspect ratio.
+     Used when face detection fails so NO content is cut off. */
+  function _setFullImageCrop() {
+    if (!activeCropper) return;
+    const img  = activeCropper.getImageData();
+    const iW   = img.naturalWidth;
+    const iH   = img.naturalHeight;
+    const ar   = state.frameW / state.frameH; // target aspect ratio
+    const imgAR = iW / iH;
+
+    let cropW, cropH, cropX, cropY;
+    if (imgAR < ar) {
+      // Image is more portrait than target frame (e.g. portrait photo + square frame)
+      // Use full image WIDTH, crop height = width / frameAR from the TOP
+      cropW = iW;
+      cropH = Math.min(iW / ar, iH);
+      cropX = 0;
+      cropY = 0; // start from very top so no head gets cut
+    } else {
+      // Image is wider than target frame
+      // Use full image HEIGHT, center horizontally
+      cropH = iH;
+      cropW = Math.min(iH * ar, iW);
+      cropX = (iW - cropW) / 2;
+      cropY = 0;
+    }
+    activeCropper.setData({ x: cropX, y: cropY,
+      width: Math.max(cropW, 20), height: Math.max(cropH, 20) });
+  }
+
   async function runAutoAdjust(silent = false) {
     if (!activeCropper) return;
     const photo = getSelectedPhoto();
@@ -1903,12 +1933,12 @@
     try {
       const det = await _detectFace(photo.url);
       if (!det) {
-        if (!silent) showToast('No face detected — using centered framing.', 'info');
-        activeCropper.reset();
+        if (!silent) showToast('No face detected — showing full image.', 'info');
         zoomToFitImage();
+        _setFullImageCrop();
+        setTimeout(syncCropPreview, 80);
       } else {
         const cropData = _calcPassportCrop(det, state.frameW / state.frameH);
-        // Zoom canvas to show full image FIRST, then position crop box
         zoomToFitImage();
         setTimeout(() => {
           activeCropper.setData(cropData);
@@ -1918,9 +1948,10 @@
       }
     } catch(e) {
       console.error('Auto-adjust:', e);
-      if (!silent) showToast('Detection failed. Drag to adjust manually.', 'error');
-      activeCropper.reset();
+      if (!silent) showToast('Detection failed — using full frame.', 'error');
       zoomToFitImage();
+      _setFullImageCrop();
+      setTimeout(syncCropPreview, 80);
     } finally {
       btn.disabled = false;
       btn.innerHTML = origHTML;
@@ -1940,9 +1971,9 @@
     activeCropper = new Cropper(img, {
       aspectRatio: ar,
       initialAspectRatio: ar,
-      viewMode: 0,            // unrestricted: crop box can extend beyond image for bg-fill padding
+      viewMode: 0,
       dragMode: 'move',
-      autoCropArea: 0.90,
+      autoCropArea: 1.0,          // start at 100% — full image visible, no center-only crop
       background: true,
       fillColor: `rgb(${state.bgR},${state.bgG},${state.bgB})`,
       guides: true,
@@ -1959,13 +1990,14 @@
       minCropBoxHeight: 60,
       async ready() {
         zoomToFitImage();
-        // Show status while model loads
+        // Set full-image crop immediately so nothing is hidden
+        _setFullImageCrop();
+        // Show status while AI model loads
         const btn = $('autoAdjustBtn');
         if (_faceModelLoading) {
           const origHTML = btn.innerHTML;
           btn.innerHTML = '<span class="spin-inline"></span> Loading AI…';
           btn.disabled = true;
-          // Wait until model finishes loading (max 15s)
           let waited = 0;
           while (_faceModelLoading && waited < 15000) {
             await new Promise(r => setTimeout(r, 300));
@@ -1974,7 +2006,6 @@
           btn.innerHTML = origHTML;
           btn.disabled = false;
         }
-        // Now run auto-adjust
         await runAutoAdjust(true);
       },
       crop() {
