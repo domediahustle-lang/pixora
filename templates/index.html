@@ -747,20 +747,47 @@
     }
     .btn-new-sheet:hover { color: var(--primary); }
 
-    /* Print layout mini-preview */
+    /* Print layout mini-preview — A4 paper mockup */
+    .print-preview-wrap {
+      display: flex; justify-content: center;
+      margin-bottom: 16px;
+    }
     .print-preview {
-      background: #fff; border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 12px; margin-bottom: 16px;
-      display: grid; grid-template-columns: repeat(3, 1fr);
-      gap: 6px; max-height: 120px; overflow: hidden;
+      background: #fff;
+      border: 1px solid #d0d0d0;
+      border-radius: 6px;
+      box-shadow: 0 4px 16px rgba(0,0,0,.1), 0 1px 4px rgba(0,0,0,.06);
+      padding: 10px;
+      width: 100%;
+      max-width: 300px;
+      aspect-ratio: 210 / 297; /* A4 proportions */
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .print-preview-row {
+      display: flex;
+      gap: 6px;
+      flex: 1;
     }
     .print-cell {
-      aspect-ratio: 3/4; background: var(--bg2);
-      border-radius: 4px; border: 1px solid var(--border);
+      flex: 1;
+      background: var(--bg2);
+      border-radius: 3px;
+      border: 1px solid #ddd;
       overflow: hidden;
+      position: relative;
     }
-    .print-cell img { width: 100%; height: 100%; object-fit: cover; }
+    .print-cell img {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      object-position: center top; /* show face not hair */
+      display: block;
+    }
+    .print-cell-empty {
+      flex: 1; background: var(--bg2);
+      border-radius: 3px; border: 1px dashed var(--border);
+    }
 
     /* ═══════════════════════════════════════════
        TOAST
@@ -1229,7 +1256,7 @@
         </div>
         <h3 class="result-title">Your sheet is ready!</h3>
         <p class="result-sub">Print-ready A4 at 300 DPI. Looking sharp ✨</p>
-        <div id="printPreview" class="print-preview"></div>
+        <div class="print-preview-wrap"><div id="printPreview" class="print-preview"></div></div>
         <button class="btn-download" id="downloadBtn">
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2"/></svg>
           Download PDF
@@ -1241,7 +1268,7 @@
       <!-- Setup state (default) -->
       <div id="downloadSetupWrap">
         <!-- Print preview mini -->
-        <div class="print-preview" id="printPreviewMini"></div>
+        <div class="print-preview-wrap"><div class="print-preview" id="printPreviewMini"></div></div>
 
         <!-- Copies -->
         <div class="card card-p copies-section">
@@ -1868,20 +1895,40 @@
 
   function updatePrintPreview() {
     const photo = getSelectedPhoto();
-    ['printPreview','printPreviewMini'].forEach(id => {
+    const url = state.croppedUrl || (photo ? photo.url : null);
+
+    // We show a 2-column x 3-row A4 grid (6 cells)
+    ['printPreview', 'printPreviewMini'].forEach(id => {
       const el = $(id);
       if (!el) return;
       el.innerHTML = '';
-      const url = state.croppedUrl || (photo ? photo.url : null);
       if (!url) return;
-      const count = Math.min(state.copies, 6);
-      for (let i = 0; i < count; i++) {
-        const cell = document.createElement('div');
-        cell.className = 'print-cell';
-        const img = document.createElement('img');
-        img.src = url; img.alt = '';
-        cell.appendChild(img);
-        el.appendChild(cell);
+
+      // Total cells to show (max 6 for preview, capped by copies)
+      const totalCells = Math.min(state.copies, 6);
+      const cols = 2;
+      const rows = Math.ceil(totalCells / cols); // up to 3 rows
+
+      for (let r = 0; r < rows; r++) {
+        const row = document.createElement('div');
+        row.className = 'print-preview-row';
+        for (let c = 0; c < cols; c++) {
+          const idx = r * cols + c;
+          if (idx < totalCells) {
+            const cell = document.createElement('div');
+            cell.className = 'print-cell';
+            const img = document.createElement('img');
+            img.src = url; img.alt = 'Passport photo';
+            cell.appendChild(img);
+            row.appendChild(cell);
+          } else {
+            // Empty filler cell to keep grid aligned
+            const empty = document.createElement('div');
+            empty.className = 'print-cell-empty';
+            row.appendChild(empty);
+          }
+        }
+        el.appendChild(row);
       }
     });
   }
