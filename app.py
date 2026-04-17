@@ -456,18 +456,19 @@ def _center_subject_in_passport_frame(
 
     head_h = max(1, chin_y - crown_y)
 
-    # ── 3. STRICT RATIO CALCULATIONS ──
-    # Rule: Head occupancy = 65% of total height
-    # Rule: Eye-anchor at 40%
-    target_head_ratio = 0.65
-    crop_h = head_h / target_head_ratio
-    crop_top = eye_y - 0.40 * crop_h
+    # ── 3. FORCED EXPANSION CALCULATIONS ──
+    # Rule: Expand Top +15%, Bottom +35% (MANDATORY)
+    # This moves the image UP in the frame
+    exp_top    = head_h * 0.15
+    exp_bottom = head_h * 0.35
 
     # Rule: Ensure chest/shoulders visibility
-    # Check if we need to expand downward (zoom out) to include upper chest
     chest_y = chin_y + head_h * 0.65
-    min_h_for_chest = (chest_y - crop_top) / 0.92 # chest at 92% of frame
-    final_h = max(crop_h, min_h_for_chest)
+    target_bottom = max(chin_y + exp_bottom, chest_y + (head_h * 0.15))
+    
+    crop_top = crown_y - exp_top
+    crop_bottom = target_bottom
+    final_h = crop_bottom - crop_top
     
     scale = frame_h / final_h
     new_w = max(1, int(subject_rgb.width * scale))

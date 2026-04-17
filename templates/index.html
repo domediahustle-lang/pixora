@@ -1825,48 +1825,44 @@
     const faceH  = fB - fT;
     const faceCX = (fL + fR) / 2;
 
-    // ── 1. EYE LEVEL ─────────────────────────────────────────────────────────
-    // BlazeFace landmark order: [rightEye, leftEye, noseTip, mouth, rEar, lEar]
+    // ── 1. EYE LEVEL ──
     let eyeY;
     if (landmarks && landmarks.length >= 2) {
       eyeY = (landmarks[0][1] + landmarks[1][1]) / 2;
     } else {
-      eyeY = fT + faceH * 0.38; // Default estimation
+      eyeY = fT + faceH * 0.38;
     }
 
-    // ── 2. KEY ANATOMY POINTS (STRICT RULES) ─────────────────────────────────
-    // - Full head (including hair): ~20% above the BlazeFace forehead box top
+    // ── 2. BUILD SAFE FRAME (FORCED EXPANSION) ──
+    // Rule: Detect forehead/crown (20% above detector box)
     const crownY  = fT  - faceH * 0.20;
     const chinY   = fB;
     const headH   = chinY - crownY;
 
-    // ── 3. STRICT RATIO CALCULATIONS ─────────────────────────────────────────
-    // Rule: Head occupancy = 65% of total height
-    // Rule: Top margin = 14% (within 10-15% range)
-    // Rule: Bottom (chest) area = 21% (within 20-30% range)
-    // Result: Eyes (at 40% of head height from crown) sit exactly at 40% of frame.
-    const targetHeadRatio = 0.65;
-    const cropH  = headH / targetHeadRatio;
-    const cropTop = eyeY - 0.40 * cropH; // Eye-anchor at 40%
+    // Rule: Expand Top +15%, Bottom +35% (MANDATORY)
+    // This moves the image UP in the frame
+    let expTop    = headH * 0.15;
+    let expBottom = headH * 0.35;
 
-    // Rule: Upper chest / shoulders must be visible
-    // Upper chest usually sits ~65% of head-height below the chin
-    const chestY = chinY + headH * 0.65;
-    // If the calculated cropH doesn't reach the chestY, we must expand it (zoom out)
-    const minCropHForChest = (chestY - cropTop) / 0.92; // 92% down the frame
-    const finalCropH = Math.max(cropH, minCropHForChest);
+    // Rule: If chest not visible, expand MORE
+    const chestY = chinY + headH * 0.65; // Estimated upper chest
+    const targetBottom = Math.max(chinY + expBottom, chestY + (headH * 0.15));
+    
+    const cropTop    = crownY - expTop;
+    const cropBottom = targetBottom;
+    const finalH     = cropBottom - cropTop;
 
-    const finalCropW = finalCropH * frameAR;
-    const cropLeft = faceCX - finalCropW / 2;
+    // Rule: Maintain Aspect Ratio Fit
+    const finalW     = finalH * frameAR;
+    const cropLeft   = faceCX - finalW / 2;
 
-    // ── 4. VISIBILITY & ZOOM OUT LOGIC ───────────────────────────────────────
-    // If the crop extends beyond the image, Cropper viewMode:0 + fillColor
-    // ensures the "chest" (even if padded) is framed correctly.
+    // Rule: Override center-based auto crop
+    // We strictly use the calculated cropTop/cropBottom to anchor the head in the top half
     return { 
       x: cropLeft, 
       y: cropTop,
-      width:  Math.max(finalCropW, 40),
-      height: Math.max(finalCropH, 40) 
+      width:  Math.max(finalW, 40),
+      height: Math.max(finalH, 40) 
     };
   }
 
