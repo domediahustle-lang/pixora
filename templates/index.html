@@ -715,6 +715,15 @@
       animation: spin .8s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* Inline spinner for buttons */
+    .spin-inline {
+      display: inline-block; width: 13px; height: 13px;
+      border: 2px solid rgba(255,255,255,.4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      vertical-align: middle; margin-right: 5px;
+    }
     .processing-title { font-size: 1.1rem; font-weight: 700; margin-bottom: 6px; }
     .processing-msg { font-size: .85rem; color: var(--muted); min-height: 1.5em; }
     .progress-track { width: 100%; height: 5px; background: var(--bg2); border-radius: 99px; margin: 16px 0; overflow: hidden; }
@@ -1717,6 +1726,134 @@
   }
 
   /* ── STEP 2: Crop ── */
+
+  /* ─ Face Detection Infrastructure ─ */
+  let _faceModel = null;
+  let _faceModelLoading = false;
+
+  function _loadScript(src) {
+    return new Promise((resolve, reject) => {
+      if (document.querySelector(`script[src="${src}"]`)) { resolve(); return; }
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  async function _ensureFaceModel() {
+    if (_faceModel) return _faceModel;
+    if (_faceModelLoading) {
+      // wait until loaded
+      await new Promise(res => {
+        const t = setInterval(() => { if (!_faceModelLoading) { clearInterval(t); res(); } }, 150);
+      });
+      return _faceModel;
+    }
+    _faceModelLoading = true;
+    try {
+      if (typeof tf === 'undefined') {
+        await _loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js');
+      }
+      if (typeof blazeface === 'undefined') {
+        await _loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.js');
+      }
+      await tf.ready();
+      _faceModel = await blazeface.load();
+    } catch(e) {
+      console.warn('BlazeFace load error:', e);
+      _faceModel = null;
+    }
+    _faceModelLoading = false;
+    return _faceModel;
+  }
+
+  async function _detectFace(imgSrc, imgW, imgH) {
+    // Method 1: Browser native FaceDetector (Chrome)
+    if ('FaceDetector' in window) {
+      try {
+        const el = new Image();
+        el.src = imgSrc;
+        await new Promise(r => { el.complete ? r() : (el.onload = r, el.onerror = r); });
+        const detector = new FaceDetector({ maxDetectedFaces: 1, fastMode: false });
+        const faces = await detector.detect(el);
+        if (faces.length > 0) {
+          const b = faces[0].boundingBox;
+          return { fL: b.left, fT: b.top, fR: b.left + b.width, fB: b.top + b.height, iW: el.naturalWidth, iH: el.naturalHeight };
+        }
+      } catch(e) { /* fall through */ }
+    }
+    // Method 2: BlazeFace (TF.js)
+    const model = await _ensureFaceModel();
+    if (!model) return null;
+    const img = new Image();
+    img.src = imgSrc;
+    await new Promise(r => { img.complete ? r() : (img.onload = r, img.onerror = r); });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || imgW;
+    canvas.height = img.naturalHeight || imgH;
+    canvas.getContext('2d').drawImage(img, 0, 0);
+    const preds = await model.estimateFaces(canvas, false);
+    if (!preds || preds.length === 0) return null;
+    const f = preds[0];
+    const tl = Array.isArray(f.topLeft) ? f.topLeft : [f.topLeft[0], f.topLeft[1]];
+    const br = Array.isArray(f.bottomRight) ? f.bottomRight : [f.bottomRight[0], f.bottomRight[1]];
+    return { fL: tl[0], fT: tl[1], fR: br[0], fB: br[1], iW: canvas.width, iH: canvas.height };
+  }
+
+  function _calcPassportCrop(det, frameAR) {
+    const { fL, fT, fR, fB, iW, iH } = det;
+    const faceH = fB - fT;
+    const faceCX = (fL + fR) / 2;
+    // Hair extends ~18% above face bounding box (BlazeFace box starts at forehead)
+    const hairTop = fT - faceH * 0.18;
+    // Chin
+    const chin = fB;
+    const headH = Math.max(chin - hairTop, faceH * 0.5);
+    // Head must occupy 75% of frame height (ICAO: 70-80%)
+    const cropH = headH / 0.75;
+    // 10% top margin above hair
+    const cropTop = hairTop - cropH * 0.10;
+    const cropW = cropH * frameAR;
+    const cropLeft = faceCX - cropW / 2;
+    // Clamp to image bounds
+    const x = Math.max(0, Math.min(cropLeft, iW - cropW));
+    const y = Math.max(0, Math.min(cropTop, iH - cropH));
+    const w = Math.min(cropW, iW - x);
+    const h = Math.min(cropH, iH - y);
+    return { x, y, width: Math.max(w, 20), height: Math.max(h, 20) };
+  }
+
+  async function runAutoAdjust(silent = false) {
+    if (!activeCropper) return;
+    const photo = getSelectedPhoto();
+    if (!photo) return;
+    const btn = $('autoAdjustBtn');
+    const origHTML = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin-inline"></span> Detecting…';
+    try {
+      const imgSrc = photo.url; // always detect on original
+      const det = await _detectFace(imgSrc);
+      if (!det) {
+        if (!silent) showToast('No face detected — using centered framing.', 'info');
+        activeCropper.reset();
+      } else {
+        const cropData = _calcPassportCrop(det, state.frameW / state.frameH);
+        activeCropper.setData(cropData);
+        if (!silent) showToast('✅ Passport framing applied.', 'success');
+      }
+    } catch(e) {
+      console.error('Auto-adjust:', e);
+      if (!silent) showToast('Detection failed. Drag to adjust manually.', 'error');
+      activeCropper.reset();
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = origHTML;
+    }
+  }
+
   function initCropper() {
     const photo = getSelectedPhoto();
     if (!photo) return;
@@ -1730,7 +1867,7 @@
     activeCropper = new Cropper(img, {
       aspectRatio: ar,
       initialAspectRatio: ar,
-      viewMode: 3,          // image COVERS the entire container — no gray bars
+      viewMode: 3,
       dragMode: 'move',
       autoCropArea: 0.92,
       background: false,
@@ -1744,13 +1881,14 @@
       zoomOnTouch: true,
       zoomOnWheel: true,
       cropBoxMovable: true,
-      cropBoxResizable: false, // keep fixed aspect ratio box
+      cropBoxResizable: false,
       minCropBoxWidth: 60,
       minCropBoxHeight: 60,
       ready() {
-        activeCropper.reset();
         $('zoomSlider').value = 1;
         $('zoomVal').textContent = '100%';
+        // Auto-run face detection silently
+        runAutoAdjust(true);
       },
       zoom(e) {
         const ratio = Math.max(0.1, Math.min(3, e.detail.ratio));
@@ -1765,11 +1903,7 @@
   $('rotR90Btn').addEventListener('click', () => activeCropper && activeCropper.rotate(90));
   $('rotMinus1Btn').addEventListener('click', () => activeCropper && activeCropper.rotate(-1));
   $('rotPlus1Btn').addEventListener('click', () => activeCropper && activeCropper.rotate(1));
-  $('autoAdjustBtn').addEventListener('click', () => {
-    if (!activeCropper) return;
-    activeCropper.reset();
-    showToast('Crop reset to auto-center.', 'info');
-  });
+  $('autoAdjustBtn').addEventListener('click', () => runAutoAdjust(false));
 
   let guideVisible = true;
   $('guideToggleBtn').addEventListener('click', () => {
