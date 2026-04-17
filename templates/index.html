@@ -657,7 +657,9 @@
     }
     .preview-viewport.square-format { aspect-ratio: 1/1; }
     .preview-photo {
-      width: 100%; height: 100%; object-fit: cover;
+      width: 100%; height: 100%;
+      object-fit: contain;          /* shows bg color around the photo */
+      object-position: center;
       display: block;
       transition: opacity var(--transition);
     }
@@ -686,11 +688,16 @@
     .preview-meta {
       padding: 10px 14px;
       border-top: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between;
     }
+    .preview-meta-row1 { display: flex; align-items: center; justify-content: space-between; }
     .preview-meta-size { font-size: .72rem; font-weight: 600; color: var(--text2); }
     .preview-meta-bg { font-size: .7rem; color: var(--muted); display: flex; align-items: center; gap: 5px; }
-    .preview-meta-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(0,0,0,.1); }
+    .preview-meta-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(0,0,0,.1); flex-shrink:0; }
+    .preview-bg-note {
+      font-size: .66rem; color: var(--muted); margin-top: 5px;
+      padding: 4px 8px; background: var(--bg2); border-radius: 4px;
+      line-height: 1.4;
+    }
 
     /* ═══════════════════════════════════════════
        PROGRESS / RESULT (Step 6)
@@ -1379,11 +1386,16 @@
       </div>
     </div>
     <div class="preview-meta">
-      <span class="preview-meta-size" id="previewSizeLabel">—</span>
-      <span class="preview-meta-bg">
-        <span class="preview-meta-dot" id="previewBgDot" style="background:#fff"></span>
-        <span id="previewBgLabel">White</span>
-      </span>
+      <div class="preview-meta-row1">
+        <span class="preview-meta-size" id="previewSizeLabel">—</span>
+        <span class="preview-meta-bg">
+          <span class="preview-meta-dot" id="previewBgDot" style="background:#fff"></span>
+          <span id="previewBgLabel">White</span>
+        </span>
+      </div>
+      <div class="preview-bg-note" id="previewBgNote" style="display:none">
+        🎨 Background color shown — applied during generation
+      </div>
     </div>
   </aside>
 
@@ -1792,7 +1804,18 @@
       sw.classList.toggle('active', parseInt(sw.dataset.r) === r && parseInt(sw.dataset.g) === g && parseInt(sw.dataset.b) === b);
     });
 
-    // Preview
+    // Live preview — update background on viewport immediately
+    const vp = $('previewViewport');
+    if (vp) vp.style.backgroundColor = `rgb(${r},${g},${b})`;
+    const dot = $('previewBgDot');
+    if (dot) dot.style.background = `rgb(${r},${g},${b})`;
+    const lbl = $('previewBgLabel');
+    if (lbl) lbl.textContent = `${r},${g},${b}`;
+
+    // Show bg note when non-white color selected
+    const note = $('previewBgNote');
+    if (note) note.style.display = (r < 250 || g < 250 || b < 250) ? 'block' : 'none';
+
     updatePreview();
   }
 
