@@ -412,7 +412,12 @@ def _center_subject_in_passport_frame(
 ) -> Image.Image:
     """
     Symmetrically aligns and centers the subject within an ID frame.
-    Enforces strict ICAO/Visa framing rules based on the aspect ratio.
+
+    Uses a fill-based scaling approach — scales the visible subject
+    (alpha bounding box) to a target proportion of the frame. This is
+    robust for both tight headshots and upper-body shots because it does
+    NOT attempt to estimate the head height as a fraction of body height
+    (which breaks catastrophically for close-up portraits).
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
@@ -424,51 +429,47 @@ def _center_subject_in_passport_frame(
     x0, y0, x1, y1 = bbox
     bw = max(1, x1 - x0)
     bh = max(1, y1 - y0)
-    body_cx = (x0 + x1) / 2.0
-    
-    # Estimate head height (head is ~35% of upper body height)
-    est_head_height = bh * 0.35
-    is_fallback = (bbox == (0, 0, subject_rgb.width, subject_rgb.height))
+    body_cx = (x0 + x1) / 2.0  # horizontal center of subject
 
     # Determine framing style based on aspect ratio
     is_square = abs((frame_w / float(frame_h)) - 1.0) < 0.05
-    
+
     if is_square:
-        # --- Square ID Framing (US/India Visa style: Central Alignment) ---
-        target_head_prop = 0.65  # US/India Visa target
-        scale = (frame_h * target_head_prop) / max(1, est_head_height)
-        # Horizontal safety: Ensure shoulders fit
-        scale = min(scale, (frame_w * 0.85) / max(1, bw))
-        
-        new_w, new_h = max(1, int(subject_rgb.width * scale)), max(1, int(subject_rgb.height * scale))
+        # ── Square (1:1) — US/India Visa style: subject centered vertically ──
+        # Subject fills ~75% of frame height, centered left/right + top/bottom
+        scale_v = (frame_h * 0.75) / max(1, bh)
+        scale_h = (frame_w * 0.80) / max(1, bw)
+        scale = min(scale_v, scale_h)
+
+        new_w = max(1, int(subject_rgb.width * scale))
+        new_h = max(1, int(subject_rgb.height * scale))
         resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
         resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
-        
-        # Vertical Centering: Place head centrally
+
+        # Center the bounding-box region within the frame
         paste_x = int(frame_w / 2.0 - body_cx * scale)
-        # Offset such that head is in middle 65% vertical range
-        paste_y = int((frame_h / 2.0) - (y0 + est_head_height/2.0) * scale)
-        paste_y = max(int(frame_h * 0.08), paste_y) # Safety margin at top
+        body_cy = (y0 + y1) / 2.0
+        paste_y = int(frame_h / 2.0 - body_cy * scale)
+        # Enforce small top margin so top of head never clips
+        paste_y = max(int(frame_h * 0.06), paste_y)
+
     else:
-        # --- Standard Passport Framing (Strict Top-Biased Alignment) ---
-        target_head_prop = 0.725
-        s_head_vert = (frame_h * target_head_prop) / max(1, est_head_height)
-        s_body_horiz = (frame_w * 0.75) / max(1, bw)
+        # ── Passport / Standard ID (4:5 ratio) — top-biased ICAO framing ──
+        # Subject fills ~82% of frame height; top of bounding box sits at 8%
+        scale_v = (frame_h * 0.82) / max(1, bh)
+        # Shoulders must not exceed 85% of frame width
+        scale_h = (frame_w * 0.85) / max(1, bw)
+        scale = min(scale_v, scale_h)
 
-        if not is_fallback:
-            scale = s_head_vert
-            scale = min(scale, s_body_horiz * 1.05)
-        else:
-            input_ar = subject_rgb.width / float(subject_rgb.height)
-            is_manual_crop = abs(input_ar - 0.8) < 0.05
-            scale = (frame_h * (0.65 if is_manual_crop else 0.50)) / max(1, est_head_height)
-
-        new_w, new_h = max(1, int(subject_rgb.width * scale)), max(1, int(subject_rgb.height * scale))
+        new_w = max(1, int(subject_rgb.width * scale))
+        new_h = max(1, int(subject_rgb.height * scale))
         resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
         resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
+        # Horizontal: center of bounding box aligns to center of frame
         paste_x = int(frame_w / 2.0 - body_cx * scale)
-        paste_y = int(frame_h * 0.065 - y0 * scale)
+        # Vertical: top of bounding box sits at 8% from top of frame
+        paste_y = int(frame_h * 0.08 - y0 * scale)
 
     # ── Composite ──
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
