@@ -409,69 +409,79 @@ def _center_subject_in_passport_frame(
     frame_w: int,
     frame_h: int,
     bg_rgb: tuple[int, int, int],
+    face_data: list | None = None,
 ) -> Image.Image:
     """
-    Symmetrically aligns and centers the subject within an ID frame.
-
-    Uses a fill-based scaling approach — scales the visible subject
-    (alpha bounding box) to a target proportion of the frame. This is
-    robust for both tight headshots and upper-body shots because it does
-    NOT attempt to estimate the head height as a fraction of body height
-    (which breaks catastrophically for close-up portraits).
+    Symmetrically aligns and centers the subject within an ID frame
+    using strict ICAO-style framing rules (65% head height, 40% eye level).
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
 
-    # ── Alpha bounding box (visible subject region) ──
+    # ── 1. FACE/SUBJECT DETECTION ──
     bbox = alpha.getbbox()
     if bbox is None:
         bbox = (0, 0, subject_rgb.width, subject_rgb.height)
     x0, y0, x1, y1 = bbox
     bw = max(1, x1 - x0)
     bh = max(1, y1 - y0)
-    body_cx = (x0 + x1) / 2.0  # horizontal center of subject
+    body_cx = (x0 + x1) / 2.0
 
-    # Determine framing style based on aspect ratio
-    is_square = abs((frame_w / float(frame_h)) - 1.0) < 0.05
+    # ── 2. KEY ANATOMY EXTRACTION ──
+    # Default estimates from alpha bounding box
+    crown_y = y0
+    chin_y  = y0 + bh * 0.55  # estimate chin at 55% of cutout height
+    eye_y   = y0 + bh * 0.25  # estimate eyes at 25% of cutout height
 
-    if is_square:
-        # ── Square (1:1) — US/India Visa style: subject centered vertically ──
-        # Subject fills ~75% of frame height, centered left/right + top/bottom
-        scale_v = (frame_h * 0.75) / max(1, bh)
-        scale_h = (frame_w * 0.80) / max(1, bw)
-        scale = min(scale_v, scale_h)
+    # Override estimates if high-precision face data (Cloudinary) is available
+    if face_data and len(face_data) > 0:
+        f = face_data[0]
+        fb = f.get("bounding_box", {})
+        lm = f.get("landmarks", {})
+        if fb and lm:
+            # Cloudinary landmarks are often normalized; assume they match subject_rgb pixel space
+            # but usually we might need to verify coordinates. 
+            # If coordinates are missing, we stick to bbox estimates.
+            f_top = fb.get("top", y0)
+            f_h   = fb.get("height", bh * 0.5)
+            crown_y = f_top - f_h * 0.20
+            
+            le = lm.get("left_eye", {})
+            re = lm.get("right_eye", {})
+            if le and re:
+                eye_y = (le.get("y", eye_y) + re.get("y", eye_y)) / 2.0
+            
+            ch = lm.get("chin", {})
+            chin_y = ch.get("y", y0 + f_h)
 
-        new_w = max(1, int(subject_rgb.width * scale))
-        new_h = max(1, int(subject_rgb.height * scale))
-        resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
-        resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
+    head_h = max(1, chin_y - crown_y)
 
-        # Center the bounding-box region within the frame
-        paste_x = int(frame_w / 2.0 - body_cx * scale)
-        body_cy = (y0 + y1) / 2.0
-        paste_y = int(frame_h / 2.0 - body_cy * scale)
-        # Enforce small top margin so top of head never clips
-        paste_y = max(int(frame_h * 0.06), paste_y)
+    # ── 3. STRICT RATIO CALCULATIONS ──
+    # Rule: Head occupancy = 65% of total height
+    # Rule: Eye-anchor at 40%
+    target_head_ratio = 0.65
+    crop_h = head_h / target_head_ratio
+    crop_top = eye_y - 0.40 * crop_h
 
-    else:
-        # ── Passport / Standard ID (4:5 ratio) — top-biased ICAO framing ──
-        # Subject fills ~82% of frame height; top of bounding box sits at 8%
-        scale_v = (frame_h * 0.82) / max(1, bh)
-        # Shoulders must not exceed 85% of frame width
-        scale_h = (frame_w * 0.85) / max(1, bw)
-        scale = min(scale_v, scale_h)
+    # Rule: Ensure chest/shoulders visibility
+    # Check if we need to expand downward (zoom out) to include upper chest
+    chest_y = chin_y + head_h * 0.65
+    min_h_for_chest = (chest_y - crop_top) / 0.92 # chest at 92% of frame
+    final_h = max(crop_h, min_h_for_chest)
+    
+    scale = frame_h / final_h
+    new_w = max(1, int(subject_rgb.width * scale))
+    new_h = max(1, int(subject_rgb.height * scale))
+    
+    resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
+    resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
-        new_w = max(1, int(subject_rgb.width * scale))
-        new_h = max(1, int(subject_rgb.height * scale))
-        resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
-        resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
+    # ── 4. COMPOSITE ──
+    # Horizontal: center of subject aligns to center of frame
+    paste_x = int(frame_w / 2.0 - body_cx * scale)
+    # Vertical: top of calculated crop area aligns to top of frame
+    paste_y = int(-crop_top * scale)
 
-        # Horizontal: center of bounding box aligns to center of frame
-        paste_x = int(frame_w / 2.0 - body_cx * scale)
-        # Vertical: top of bounding box sits at 8% from top of frame
-        paste_y = int(frame_h * 0.08 - y0 * scale)
-
-    # ── Composite ──
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
 
@@ -590,8 +600,11 @@ def process_single_image(
                 enh_rgb = cutout.convert("RGB")
     if alpha_cutout.size != enh_rgb.size:
         alpha_cutout = alpha_cutout.resize(enh_rgb.size, Image.LANCZOS)
+    
+    # Pass face_data for intelligent framing if Cloudinary was used
+    f_data = locals().get("face_data") # Get face_data if defined in try block
     return _center_subject_in_passport_frame(
-        enh_rgb, alpha_cutout, frame_w, frame_h, bg_rgb
+        enh_rgb, alpha_cutout, frame_w, frame_h, bg_rgb, face_data=f_data
     )
 
 

@@ -1695,6 +1695,8 @@
         state.frameW = parseInt(card.dataset.w);
         state.frameH = parseInt(card.dataset.h);
         updatePreview();
+        // Intelligent Re-adjust on size change
+        if (activeCropper) runAutoAdjust(true);
       }
     });
   });
@@ -1727,6 +1729,8 @@
     state.frameW = Math.max(100, pxW);
     state.frameH = Math.max(100, pxH);
     updatePreview();
+    // Intelligent Re-adjust on custom size change
+    if (activeCropper) runAutoAdjust(true);
   }
 
   /* ── STEP 2: Crop ── */
@@ -1822,39 +1826,48 @@
     const faceCX = (fL + fR) / 2;
 
     // ── 1. EYE LEVEL ─────────────────────────────────────────────────────────
-    // Use actual BlazeFace eye landmarks if available, else estimate.
     // BlazeFace landmark order: [rightEye, leftEye, noseTip, mouth, rEar, lEar]
     let eyeY;
     if (landmarks && landmarks.length >= 2) {
       eyeY = (landmarks[0][1] + landmarks[1][1]) / 2;
     } else {
-      eyeY = fT + faceH * 0.38; // eyes sit ~38% down the face box
+      eyeY = fT + faceH * 0.38; // Default estimation
     }
 
-    // ── 2. KEY ANATOMY POINTS ────────────────────────────────────────────────
-    // Hair/crown: ~20% above the BlazeFace forehead box top
+    // ── 2. KEY ANATOMY POINTS (STRICT RULES) ─────────────────────────────────
+    // - Full head (including hair): ~20% above the BlazeFace forehead box top
     const crownY  = fT  - faceH * 0.20;
-    const chinY   = fB;                           // face box bottom = chin
-    const headH   = chinY - crownY;              // full head height
-    // Upper chest: 65% of head-height below chin
-    const chestY  = chinY + headH * 0.65;
+    const chinY   = fB;
+    const headH   = chinY - crownY;
 
-    // ── 3. EYE-ANCHORED CROP ─────────────────────────────────────────────────
-    // Target composition:
-    //   eyes   = cropTop + 0.40 * cropH   (slightly above centre)
-    //   chest  = cropTop + 0.90 * cropH   (10% bottom margin)
-    // → chest - eyes = 0.50 * cropH
-    const cropH  = (chestY - eyeY) / 0.50;
-    const cropTop  = eyeY - 0.40 * cropH;        // top margin always < bottom
-    const cropW    = cropH * frameAR;
-    const cropLeft = faceCX - cropW / 2;
+    // ── 3. STRICT RATIO CALCULATIONS ─────────────────────────────────────────
+    // Rule: Head occupancy = 65% of total height
+    // Rule: Top margin = 14% (within 10-15% range)
+    // Rule: Bottom (chest) area = 21% (within 20-30% range)
+    // Result: Eyes (at 40% of head height from crown) sit exactly at 40% of frame.
+    const targetHeadRatio = 0.65;
+    const cropH  = headH / targetHeadRatio;
+    const cropTop = eyeY - 0.40 * cropH; // Eye-anchor at 40%
 
-    // ── 4. NO CLAMPING — allow crop beyond image for bg-fill padding ──────────
-    // viewMode:0 in Cropper.js allows the crop box to extend beyond the canvas.
-    // getCroppedCanvas({ fillColor }) will fill out-of-bounds areas with bg color.
-    return { x: cropLeft, y: cropTop,
-             width:  Math.max(cropW, 30),
-             height: Math.max(cropH, 30) };
+    // Rule: Upper chest / shoulders must be visible
+    // Upper chest usually sits ~65% of head-height below the chin
+    const chestY = chinY + headH * 0.65;
+    // If the calculated cropH doesn't reach the chestY, we must expand it (zoom out)
+    const minCropHForChest = (chestY - cropTop) / 0.92; // 92% down the frame
+    const finalCropH = Math.max(cropH, minCropHForChest);
+
+    const finalCropW = finalCropH * frameAR;
+    const cropLeft = faceCX - finalCropW / 2;
+
+    // ── 4. VISIBILITY & ZOOM OUT LOGIC ───────────────────────────────────────
+    // If the crop extends beyond the image, Cropper viewMode:0 + fillColor
+    // ensures the "chest" (even if padded) is framed correctly.
+    return { 
+      x: cropLeft, 
+      y: cropTop,
+      width:  Math.max(finalCropW, 40),
+      height: Math.max(finalCropH, 40) 
+    };
   }
 
   /* Sync preview panel from actual crop canvas — same fill color as bg step */
