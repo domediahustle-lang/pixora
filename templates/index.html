@@ -1843,42 +1843,29 @@
 
     // ── 3. PRIMARY CROP: Head = 66% of frame, Eyes at 40% ──
     let cropH   = headH / 0.66;
-    let cropTopDes = eyeY - 0.40 * cropH;
+    let cropTop = eyeY - 0.40 * cropH;
 
     // ── 4. SHOULDER SAFETY CHECK ──
     const shoulderY   = chinY + headH * 0.35;
-    const shoulderPos = (shoulderY - cropTopDes) / cropH;
+    const shoulderPos = (shoulderY - cropTop) / cropH;
     if (shoulderPos > 0.90) {
-      cropH = (shoulderY - cropTopDes) / 0.88;
+      cropH = (shoulderY - cropTop) / 0.88;
+      // Re-anchor eyes at 40% after expanding
+      cropTop = eyeY - 0.40 * cropH;
     }
 
-    // ── 5. STRICT BOUNDARY CONSTRAINTS ──
-    // Zoom in (reduce cropH) if the box would overflow image boundaries (common in square formats)
-    const cropW_target = cropH * frameAR;
-    if (cropW_target > iW) {
-      cropH = iW / frameAR;
-    }
-    if (cropH > iH) {
-      cropH = iH;
-    }
-
-    // Recalculate horizontal/vertical positions based on final size
-    const finalW = cropH * frameAR;
-    const finalH = cropH;
-
-    // Vertical: Anchor eyes at 40% if possible, otherwise clamp
-    let finalTop = eyeY - 0.40 * finalH;
-    finalTop = Math.max(0, Math.min(finalTop, iH - finalH));
-
-    // Horizontal: Center on faceCX, clamped to bounds
-    let finalLeft = faceCX - finalW / 2;
-    finalLeft = Math.max(0, Math.min(finalLeft, iW - finalW));
+    // ── 5. FIT INTO ASPECT RATIO ──
+    // Allow crop to extend beyond image bounds — CropperJS fillColor
+    // and the backend composite will fill those areas with bg_rgb.
+    // This preserves correct head-to-frame ratio for all aspect ratios.
+    const cropW    = cropH * frameAR;
+    const cropLeft = faceCX - cropW / 2;
 
     return {
-      x: finalLeft,
-      y: finalTop,
-      width:  Math.max(finalW, 40),
-      height: Math.max(finalH, 40)
+      x: cropLeft,
+      y: cropTop,
+      width:  Math.max(cropW, 40),
+      height: Math.max(cropH, 40)
     };
   }
 

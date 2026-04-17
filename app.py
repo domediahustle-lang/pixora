@@ -456,37 +456,22 @@ def _center_subject_in_passport_frame(
 
     # ── 3. PRIMARY CROP: Head = 66% of frame, Eyes at 40% ──
     crop_h = head_h / 0.66
-    crop_top_des = eye_y - 0.40 * crop_h
+    crop_top = eye_y - 0.40 * crop_h
 
     # ── 4. SHOULDER SAFETY CHECK ──
     shoulder_y = chin_y + head_h * 0.35
-    shoulder_pos = (shoulder_y - crop_top_des) / crop_h
+    shoulder_pos = (shoulder_y - crop_top) / crop_h
     if shoulder_pos > 0.90:
-        crop_h = (shoulder_y - crop_top_des) / 0.88
+        crop_h = (shoulder_y - crop_top) / 0.88
+        # Re-anchor eyes at 40% after expanding
+        crop_top = eye_y - 0.40 * crop_h
     
-    # ── 5. STRICT BOUNDARY CONSTRAINTS ──
-    # Zoom in (reduce crop_h) if the box would overflow image boundaries
-    frame_ar = frame_w / frame_h
-    crop_w_target = crop_h * frame_ar
-    if crop_w_target > subject_rgb.width:
-        crop_h = subject_rgb.width / frame_ar
-    if crop_h > subject_rgb.height:
-        crop_h = subject_rgb.height
-    
+    # ── 5. FIT INTO ASPECT RATIO & COMPOSITE ──
+    # Allow the crop region to extend beyond image boundaries.
+    # The background (bg_rgb) will fill any gaps — this is correct for
+    # passport photos where the head-to-frame ratio must be preserved.
     final_h = crop_h
-    final_w = final_h * frame_ar
     scale = frame_h / final_h
-    
-    # Target positions in original image space
-    # Vertical: Anchor eyes at 40% if possible, otherwise clamp
-    final_top = eye_y - 0.40 * final_h
-    final_top = max(0, min(final_top, subject_rgb.height - final_h))
-    
-    # Horizontal: Center on body_cx, clamped to bounds
-    final_left = body_cx - final_w / 2.0
-    final_left = max(0, min(final_left, subject_rgb.width - final_w))
-
-    # Resize entire image
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
     
@@ -494,8 +479,10 @@ def _center_subject_in_passport_frame(
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
     # ── 6. COMPOSITE ──
-    paste_x = int(-final_left * scale)
-    paste_y = int(-final_top * scale)
+    # Horizontal: center of subject aligns to center of frame
+    paste_x = int(frame_w / 2.0 - body_cx * scale)
+    # Vertical: top of calculated crop area aligns to top of frame
+    paste_y = int(-crop_top * scale)
 
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
