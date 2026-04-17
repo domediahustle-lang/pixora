@@ -411,7 +411,7 @@
     }
     .btn-tool-primary:hover { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
 
-    .crop-img-area { max-height: 460px; overflow: hidden; background: #f5f5f5; position: relative; }
+    .crop-img-area { min-height: 320px; max-height: 500px; overflow: hidden; background: transparent; position: relative; }
     .crop-img-area img { max-width: 100%; display: block; }
 
     .zoom-row {
@@ -1729,9 +1729,10 @@
     const ar = state.frameW / state.frameH;
     activeCropper = new Cropper(img, {
       aspectRatio: ar,
-      viewMode: 2,          // image fills the entire canvas — no black bars
+      initialAspectRatio: ar,
+      viewMode: 3,          // image COVERS the entire container — no gray bars
       dragMode: 'move',
-      autoCropArea: 1.0,    // crop box fills the full visible area by default
+      autoCropArea: 0.92,
       background: false,
       fillColor: '#ffffff',
       guides: true,
@@ -1740,13 +1741,13 @@
       responsive: true,
       scalable: true,
       zoomable: true,
-      minCropBoxWidth: 80,
-      minCropBoxHeight: 80,
+      zoomOnTouch: true,
+      zoomOnWheel: true,
+      cropBoxMovable: true,
+      cropBoxResizable: false, // keep fixed aspect ratio box
+      minCropBoxWidth: 60,
+      minCropBoxHeight: 60,
       ready() {
-        // Auto-fit: zoom out just enough so the whole photo is visible
-        const cd = activeCropper.getCanvasData();
-        const crd = activeCropper.getCropBoxData();
-        // Reset to default proportional fit
         activeCropper.reset();
         $('zoomSlider').value = 1;
         $('zoomVal').textContent = '100%';
