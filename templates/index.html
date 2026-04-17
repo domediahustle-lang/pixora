@@ -1804,25 +1804,56 @@
 
   function _calcPassportCrop(det, frameAR) {
     const { fL, fT, fR, fB, iW, iH } = det;
-    const faceH = fB - fT;
+    const faceH  = fB - fT;
+    const faceW  = fR - fL;
     const faceCX = (fL + fR) / 2;
-    // Hair extends ~18% above face bounding box (BlazeFace box starts at forehead)
-    const hairTop = fT - faceH * 0.18;
-    // Chin
-    const chin = fB;
-    const headH = Math.max(chin - hairTop, faceH * 0.5);
-    // Head must occupy 75% of frame height (ICAO: 70-80%)
-    const cropH = headH / 0.75;
-    // 10% top margin above hair
-    const cropTop = hairTop - cropH * 0.10;
-    const cropW = cropH * frameAR;
+
+    // ── HEAD REGION ──────────────────────────────────────────────────────────
+    // BlazeFace box = forehead→chin. Hair/crown adds ~22% above box.
+    const crown  = fT - faceH * 0.22;          // top of hair
+    const chin   = fB;                           // bottom of face box
+    const headH  = Math.max(chin - crown, faceH * 1.1); // full head height
+
+    // ── SHOULDER REGION ───────────────────────────────────────────────────────
+    // Shoulders appear ~55% of head height below chin for a natural upper-body shot.
+    const shoulderBottom = chin + headH * 0.55;
+
+    // ── CROP HEIGHT ──────────────────────────────────────────────────────────
+    // Target: head occupies 70% of frame (inside 65–75% ICAO range).
+    // Method A — proportion-based: cropH so head = 70% of frame
+    const cropH_proportion = headH / 0.70;
+    // Method B — shoulder-inclusive (natural): ensure shoulders are in frame
+    const topMarginB  = headH * 0.15;           // 15% of head height above crown
+    const cropH_shoulder = (shoulderBottom - crown) + topMarginB;
+    // Use whichever gives a LARGER (looser) crop — avoids over-zoom
+    let cropH = Math.max(cropH_proportion, cropH_shoulder);
+
+    // ── WIDTH & POSITION ─────────────────────────────────────────────────────
+    const cropW   = cropH * frameAR;
+    // Top: place crown at 13% from top of frame (top-margin ~13%)
+    const cropTop = crown - cropH * 0.13;
     const cropLeft = faceCX - cropW / 2;
-    // Clamp to image bounds
-    const x = Math.max(0, Math.min(cropLeft, iW - cropW));
-    const y = Math.max(0, Math.min(cropTop, iH - cropH));
-    const w = Math.min(cropW, iW - x);
-    const h = Math.min(cropH, iH - y);
-    return { x, y, width: Math.max(w, 20), height: Math.max(h, 20) };
+
+    // ── MINIMUM SIZE GUARD — prevent over-zoom into a tiny face region ────────
+    // Crop must be at least 45% of image width (landscape protection) or
+    // at least 3× the face width (whichever is larger).
+    const minCropW = Math.max(iW * 0.45, faceW * 3.0);
+    if (cropW < minCropW) {
+      const scale = minCropW / cropW;
+      cropH = cropH * scale;
+    }
+    const finalCropW = cropH * frameAR;
+    const finalCropH = cropH;
+    const finalCropTop  = crown - finalCropH * 0.13;
+    const finalCropLeft = faceCX - finalCropW / 2;
+
+    // ── CLAMP TO IMAGE BOUNDS ────────────────────────────────────────────────
+    const x = Math.max(0, Math.min(finalCropLeft, iW - finalCropW));
+    const y = Math.max(0, Math.min(finalCropTop,  iH - finalCropH));
+    const w = Math.min(finalCropW, iW - x);
+    const h = Math.min(finalCropH, iH - y);
+
+    return { x, y, width: Math.max(w, 30), height: Math.max(h, 30) };
   }
 
   async function runAutoAdjust(silent = false) {
