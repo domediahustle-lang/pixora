@@ -1856,6 +1856,39 @@
     return { x, y, width: Math.max(w, 30), height: Math.max(h, 30) };
   }
 
+  /* Sync preview panel from actual crop canvas — ensures exact match */
+  let _cropSyncTimer = null;
+  function syncCropPreview() {
+    if (!activeCropper) return;
+    try {
+      const canvas = activeCropper.getCroppedCanvas({
+        width: 360, height: Math.round(360 * state.frameH / state.frameW),
+        imageSmoothingQuality: 'high'
+      });
+      if (!canvas) return;
+      $('previewImg').src = canvas.toDataURL('image/jpeg', 0.9);
+      $('previewImg').style.display = 'block';
+      $('previewPlaceholder').style.display = 'none';
+    } catch(e) { /* canvas tainted or not ready */ }
+  }
+  function debouncedSyncPreview() {
+    clearTimeout(_cropSyncTimer);
+    _cropSyncTimer = setTimeout(syncCropPreview, 120);
+  }
+
+  /* Zoom canvas to show full image context after setData */
+  function zoomToFitImage() {
+    if (!activeCropper) return;
+    const img   = activeCropper.getImageData();
+    const cont  = activeCropper.getContainerData();
+    const fitW  = cont.width  / img.naturalWidth;
+    const fitH  = cont.height / img.naturalHeight;
+    const fit   = Math.min(fitW, fitH) * 0.95; // 95% leaves a tiny margin
+    activeCropper.zoomTo(Math.max(fit, 0.05));
+    $('zoomSlider').value = Math.max(fit, 0.05);
+    $('zoomVal').textContent = Math.round(Math.max(fit, 0.05) * 100) + '%';
+  }
+
   async function runAutoAdjust(silent = false) {
     if (!activeCropper) return;
     const photo = getSelectedPhoto();
@@ -1865,20 +1898,26 @@
     btn.disabled = true;
     btn.innerHTML = '<span class="spin-inline"></span> Detecting…';
     try {
-      const imgSrc = photo.url; // always detect on original
-      const det = await _detectFace(imgSrc);
+      const det = await _detectFace(photo.url);
       if (!det) {
         if (!silent) showToast('No face detected — using centered framing.', 'info');
         activeCropper.reset();
+        zoomToFitImage();
       } else {
         const cropData = _calcPassportCrop(det, state.frameW / state.frameH);
-        activeCropper.setData(cropData);
+        // Zoom canvas to show full image FIRST, then position crop box
+        zoomToFitImage();
+        setTimeout(() => {
+          activeCropper.setData(cropData);
+          setTimeout(syncCropPreview, 80);
+        }, 100);
         if (!silent) showToast('✅ Passport framing applied.', 'success');
       }
     } catch(e) {
       console.error('Auto-adjust:', e);
       if (!silent) showToast('Detection failed. Drag to adjust manually.', 'error');
       activeCropper.reset();
+      zoomToFitImage();
     } finally {
       btn.disabled = false;
       btn.innerHTML = origHTML;
@@ -1898,11 +1937,11 @@
     activeCropper = new Cropper(img, {
       aspectRatio: ar,
       initialAspectRatio: ar,
-      viewMode: 3,
+      viewMode: 1,            // image FITS in container — user sees full context
       dragMode: 'move',
-      autoCropArea: 0.92,
-      background: false,
-      fillColor: '#ffffff',
+      autoCropArea: 0.88,
+      background: true,       // show checkerboard outside canvas (helpful context)
+      fillColor: '#f0f0f0',
       guides: true,
       center: true,
       highlight: true,
@@ -1916,13 +1955,17 @@
       minCropBoxWidth: 60,
       minCropBoxHeight: 60,
       ready() {
-        $('zoomSlider').value = 1;
-        $('zoomVal').textContent = '100%';
-        // Auto-run face detection silently
+        // Zoom canvas to show full image in context
+        zoomToFitImage();
+        // Auto face-detect and frame
         runAutoAdjust(true);
       },
+      crop() {
+        // Live-sync the right-panel preview to the current crop
+        debouncedSyncPreview();
+      },
       zoom(e) {
-        const ratio = Math.max(0.1, Math.min(3, e.detail.ratio));
+        const ratio = Math.max(0.05, Math.min(3, e.detail.ratio));
         $('zoomSlider').value = ratio;
         $('zoomVal').textContent = Math.round(ratio * 100) + '%';
       }
