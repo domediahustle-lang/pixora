@@ -411,7 +411,7 @@
     }
     .btn-tool-primary:hover { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
 
-    .crop-img-area { max-height: 380px; overflow: hidden; background: #111; position: relative; }
+    .crop-img-area { max-height: 460px; overflow: hidden; background: #f5f5f5; position: relative; }
     .crop-img-area img { max-width: 100%; display: block; }
 
     .zoom-row {
@@ -1690,20 +1690,32 @@
     const ar = state.frameW / state.frameH;
     activeCropper = new Cropper(img, {
       aspectRatio: ar,
-      viewMode: 1,
+      viewMode: 2,          // image fills the entire canvas — no black bars
       dragMode: 'move',
-      autoCropArea: 0.9,
+      autoCropArea: 1.0,    // crop box fills the full visible area by default
       background: false,
+      fillColor: '#ffffff',
       guides: true,
       center: true,
+      highlight: true,
       responsive: true,
+      scalable: true,
+      zoomable: true,
+      minCropBoxWidth: 80,
+      minCropBoxHeight: 80,
       ready() {
+        // Auto-fit: zoom out just enough so the whole photo is visible
+        const cd = activeCropper.getCanvasData();
+        const crd = activeCropper.getCropBoxData();
+        // Reset to default proportional fit
+        activeCropper.reset();
         $('zoomSlider').value = 1;
         $('zoomVal').textContent = '100%';
       },
       zoom(e) {
-        $('zoomSlider').value = e.detail.ratio;
-        $('zoomVal').textContent = Math.round(e.detail.ratio * 100) + '%';
+        const ratio = Math.max(0.1, Math.min(3, e.detail.ratio));
+        $('zoomSlider').value = ratio;
+        $('zoomVal').textContent = Math.round(ratio * 100) + '%';
       }
     });
   }
