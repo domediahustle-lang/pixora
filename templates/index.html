@@ -787,7 +787,7 @@
     }
     .btn-new-sheet:hover { color: var(--primary); }
 
-    /* Print layout mini-preview — A4 paper mockup */
+    /* Print layout mini-preview — paper mockup */
     .print-preview-wrap {
       display: flex; justify-content: center;
       margin-bottom: 16px;
@@ -800,7 +800,7 @@
       padding: 10px;
       width: 100%;
       max-width: 300px;
-      aspect-ratio: 210 / 297; /* A4 proportions */
+      aspect-ratio: 4 / 6; /* default 4×6 — updated dynamically */
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -1279,7 +1279,7 @@
     <!-- ─── STEP 5: DOWNLOAD ─── -->
     <div class="step-panel" id="step5">
       <h2 class="step-heading">Download &amp; Print</h2>
-      <p class="step-sub">Set how many copies you need per A4 sheet, then generate your print-ready file.</p>
+      <p class="step-sub">Set copies, paper size, and format — then generate your print-ready file.</p>
 
       <!-- Processing state -->
       <div class="processing-wrap card card-p" id="processingWrap">
@@ -1295,7 +1295,7 @@
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
         </div>
         <h3 class="result-title">Your sheet is ready!</h3>
-        <p class="result-sub">Print-ready A4 at 300 DPI. Looking sharp ✨</p>
+        <p class="result-sub">Print-ready at 300 DPI. Looking sharp ✨</p>
         <div class="print-preview-wrap"><div id="printPreview" class="print-preview"></div></div>
         <div class="download-btn-row">
           <button class="btn-download" id="downloadBtn">
@@ -1337,6 +1337,15 @@
             <button class="format-btn active" data-fmt="pdf" id="fmtPdf">PDF<br/><span style="font-size:.65rem;font-weight:400">Print sheet</span></button>
             <button class="format-btn" data-fmt="jpg" id="fmtJpg">JPG<br/><span style="font-size:.65rem;font-weight:400">Single photo</span></button>
             <button class="format-btn" data-fmt="png" id="fmtPng">PNG<br/><span style="font-size:.65rem;font-weight:400">Single photo</span></button>
+          </div>
+        </div>
+
+        <!-- Paper Size -->
+        <div class="format-section">
+          <p class="format-label">Paper Size</p>
+          <div class="format-row">
+            <button class="format-btn paper-btn active" data-paper="4x6" id="paper4x6">4×6"<br/><span style="font-size:.65rem;font-weight:400">Photo paper</span></button>
+            <button class="format-btn paper-btn" data-paper="a4" id="paperA4">A4<br/><span style="font-size:.65rem;font-weight:400">Full sheet</span></button>
           </div>
         </div>
 
@@ -1496,6 +1505,7 @@
     pdfBlobUrl: null,
     photoBlobUrl: null,
     photoFormat: 'jpg',
+    paperSize: '4x6',
   };
 
   let activeCropper = null;
@@ -2359,11 +2369,26 @@
   $('copiesUp').addEventListener('click', () => setCopies(state.copies + 1));
 
   // Format buttons
-  document.querySelectorAll('.format-btn').forEach(btn => {
+  document.querySelectorAll('.format-btn:not(.paper-btn)').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.format-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.format-btn:not(.paper-btn)').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       state.format = btn.dataset.fmt;
+    });
+  });
+
+  // Paper size buttons
+  document.querySelectorAll('.paper-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.paper-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.paperSize = btn.dataset.paper;
+      // Update preview aspect ratio
+      ['printPreview', 'printPreviewMini'].forEach(id => {
+        const el = $(id);
+        if (el) el.style.aspectRatio = state.paperSize === 'a4' ? '210 / 297' : '4 / 6';
+      });
+      updatePrintPreview();
     });
   });
 
@@ -2391,7 +2416,8 @@
       el.innerHTML = '';
       if (!url) return;
 
-      const totalCells = Math.min(state.copies, 6);
+      const maxCells = state.paperSize === 'a4' ? 6 : 4;
+      const totalCells = Math.min(state.copies, maxCells);
 
       // Adaptive columns: 1 copy → 1 col centered, 2-3 → 2 cols, 4+ → 2 cols
       const cols = totalCells === 1 ? 1 : 2;
@@ -2428,10 +2454,10 @@
       }
 
       // Show total copies label under preview
-      if (state.copies > 6) {
+      if (state.copies > maxCells) {
         const label = document.createElement('div');
         label.style.cssText = 'text-align:center;font-size:.68rem;color:var(--muted);margin-top:4px;';
-        label.textContent = `Showing 6 of ${state.copies} copies`;
+        label.textContent = `Showing ${maxCells} of ${state.copies} copies`;
         el.appendChild(label);
       }
     });
@@ -2493,6 +2519,7 @@
     fd.append('bg_g', state.bgG);
     fd.append('bg_b', state.bgB);
     fd.append('outfit', state.outfit || 'none');
+    fd.append('paper_size', state.paperSize);
 
     try {
       const resp = await fetch('/process', { method: 'POST', body: fd, credentials: 'same-origin' });

@@ -851,19 +851,24 @@ def process():
 
     # Resolution setup based on template (Passport/ID = 600x750, Square = 600x600)
     template = request.form.get("template", "passport")
+    paper_size = request.form.get("paper_size", "4x6")
     
     DPI = 300
+    # Sheet dimensions based on paper size selection
+    if paper_size == "a4":
+        sheet_w, sheet_h = 2480, 3508   # A4: 8.27 × 11.69 inches at 300 DPI
+        margin_x, margin_y, horizontal_gap = 20, 20, 20
+    else:  # 4x6 (default)
+        sheet_w, sheet_h = 1200, 1800   # 4×6 inches at 300 DPI
+        margin_x, margin_y, horizontal_gap = 10, 10, 10
+
     if template == "standard_id":
-        # 4x6 inch print sheet
-        a4_w, a4_h = int(4 * DPI), int(6 * DPI) # 1200 x 1800
         passport_width = 480 
         passport_height = 600
     elif template == "square":
-        a4_w, a4_h = 2480, 3508
         passport_width  = 600
         passport_height = 600
     else:
-        a4_w, a4_h = 2480, 3508
         passport_width  = int(request.form.get("width", 600))
         passport_height = int(passport_width * 1.25)
         
@@ -871,7 +876,6 @@ def process():
     spacing = int(request.form.get("spacing", 10))
     bg_rgb = _parse_bg_rgb(request.form)
     outfit = request.form.get("outfit", "none")
-    margin_x, margin_y, horizontal_gap = 20, 20, 20
 
     images_data = []
     i = 0
@@ -938,23 +942,23 @@ def process():
     paste_w = passport_width + 2 * border
     paste_h = passport_height + 2 * border
     pages = []
-    # Keep A4 sheet neutral; bg_rgb is only for each cutout's internal background.
+    # Keep sheet neutral white; bg_rgb is only for each cutout's internal background.
     page_bg = (255, 255, 255)
-    current_page = Image.new("RGB", (a4_w, a4_h), page_bg)
+    current_page = Image.new("RGB", (sheet_w, sheet_h), page_bg)
     x, y = margin_x, margin_y
 
     def new_page():
         nonlocal current_page, x, y
         pages.append(current_page)
-        current_page = Image.new("RGB", (a4_w, a4_h), page_bg)
+        current_page = Image.new("RGB", (sheet_w, sheet_h), page_bg)
         x, y = margin_x, margin_y
 
     for passport_img, copies in passport_images:
         for _ in range(copies):
-            if x + paste_w > a4_w - margin_x:
+            if x + paste_w > sheet_w - margin_x:
                 x = margin_x
                 y += paste_h + spacing
-            if y + paste_h > a4_h - margin_y:
+            if y + paste_h > sheet_h - margin_y:
                 new_page()
             current_page.paste(passport_img, (x, y))
             x += paste_w + horizontal_gap
