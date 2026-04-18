@@ -695,6 +695,11 @@ def process_single_image(
     if outfit and outfit != "none":
         input_image_bytes = _apply_outfit_via_cloudinary(input_image_bytes, outfit)
 
+    # Save original input dimensions BEFORE APIs may change them
+    _orig_input = Image.open(BytesIO(input_image_bytes))
+    orig_canvas_w, orig_canvas_h = _orig_input.size
+    _orig_input.close()
+
     if not REMOVE_BG_API_KEY:
         print("REMOVE_BG_API_KEY missing. Using fallback (no background removal).")
         # Fallback to local processing without background removal for testing
@@ -705,7 +710,7 @@ def process_single_image(
         response = requests.post(
             "https://api.remove.bg/v1.0/removebg",
             files={"image_file": input_image_bytes},
-            data={"size": "auto"},
+            data={"size": "full" if pre_cropped else "auto"},
             headers={"X-Api-Key": REMOVE_BG_API_KEY},
         )
         if response.status_code != 200:
@@ -802,8 +807,12 @@ def process_single_image(
 
     if pre_cropped:
         # Frontend already framed the image — skip re-framing.
-        # Image is already at the correct aspect ratio from the cropper.
-        # Resize to exact frame dimensions and composite onto bg color.
+        # APIs (remove.bg, Cloudinary) may have changed canvas dimensions.
+        # Restore to original pre-cropped canvas size before final resize.
+        if enh_rgb.size != (orig_canvas_w, orig_canvas_h):
+            enh_rgb = enh_rgb.resize((orig_canvas_w, orig_canvas_h), Image.LANCZOS)
+            alpha_cutout = alpha_cutout.resize((orig_canvas_w, orig_canvas_h), Image.LANCZOS)
+        # Now resize to exact frame dimensions and composite onto bg color.
         resized_rgb = enh_rgb.resize((frame_w, frame_h), Image.LANCZOS)
         resized_alpha = alpha_cutout.resize((frame_w, frame_h), Image.LANCZOS)
         frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
