@@ -461,51 +461,48 @@ def _center_subject_in_passport_frame(
 
     head_h = max(1, chin_y - crown_y)
 
-    # ── 3. MANDATORY CHEST ESTIMATION ──
-    # chest_y = chin + head_height × 1.3 (midpoint of 1.2-1.5 range)
-    # This ALWAYS extends beyond chin to include neck + upper chest
-    chest_y = chin_y + head_h * 1.3
-
-    # If the alpha bounding box extends further (shoulders/body visible),
-    # use the actual visible body extent (but never LESS than estimated chest)
+    # ── 3. SMART CHEST DETECTION ──
+    # Key insight: if body is visible below chin in the cutout, use the ACTUAL
+    # body extent — don't blindly add 1.3× head height which makes subject tiny.
     visible_bottom = y1
-    chest_y = max(chest_y, min(visible_bottom, chin_y + head_h * 1.5))
+    body_below_chin = visible_bottom - chin_y
+
+    if body_below_chin > head_h * 0.3:
+        # Body/chest IS visible in the cutout — use actual extent
+        # Cap at a reasonable limit (1.0× head below chin for upper chest)
+        chest_y = min(visible_bottom, chin_y + head_h * 0.9)
+    else:
+        # Face-only input — estimate chest position
+        chest_y = chin_y + head_h * 1.0
 
     # ── 4. PRIMARY CROP CALCULATION ──
-    # Head = 60% of frame height (midpoint of ICAO 55-65% standard)
-    HEAD_RATIO = 0.60
-    # Eyes at 40% from top (= 60% from bottom of frame)
-    EYE_FROM_TOP = 0.40
+    # Head = 68% of frame height (tighter framing, subject fills frame)
+    HEAD_RATIO = 0.68
+    # Eyes at 38% from top (= 62% from bottom of frame)
+    EYE_FROM_TOP = 0.38
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
 
-    # ── 5. CHEST INCLUSION ENFORCEMENT (CRITICAL) ──
-    # Bottom of crop = crop_top + crop_h
-    # Chest MUST be within the frame. If not, expand crop.
+    # ── 5. CHEST INCLUSION ENFORCEMENT ──
+    # Chest MUST be within the frame. If not, expand crop slightly.
     crop_bottom = crop_top + crop_h
     if chest_y > crop_bottom - crop_h * 0.05:
-        # Chest is at or below bottom edge — expand to include it
-        # Place chest at 90% of frame height from top
-        needed_h = (chest_y - crop_top) / 0.90
+        needed_h = (chest_y - crop_top) / 0.92
         if needed_h > crop_h:
             crop_h = needed_h
-            crop_top = eye_y - EYE_FROM_TOP * crop_h  # re-anchor eyes
+            crop_top = eye_y - EYE_FROM_TOP * crop_h
 
     # ── 6. HEAD MARGIN CHECK ──
-    # Ensure at least 5% margin above crown
+    # Ensure at least 4% margin above crown
     crown_pos = (crown_y - crop_top) / crop_h
-    if crown_pos < 0.04:
-        # Crown too close to top — shift down
-        crop_top = crown_y - 0.06 * crop_h
-        crop_top = eye_y - EYE_FROM_TOP * crop_h  # keep eye anchor priority
+    if crown_pos < 0.03:
+        crop_top = crown_y - 0.05 * crop_h
 
     # Re-verify chest is still included after adjustments
     crop_bottom = crop_top + crop_h
-    if chest_y > crop_bottom - crop_h * 0.03:
-        crop_h = (chest_y - crop_top) / 0.92
-        # Don't re-anchor eyes again to avoid infinite loop; 
-        # accept slight eye position shift
+    if chest_y > crop_bottom - crop_h * 0.02:
+        crop_h = (chest_y - crop_top) / 0.94
 
     # ── 7. SCALE & COMPOSITE ──
     scale = frame_h / crop_h
