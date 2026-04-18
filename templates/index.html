@@ -2397,6 +2397,14 @@
   });
 
   /* ── STEP 4: Outfit ── */
+  // Outfit sample preview images
+  const OUTFIT_SAMPLES = {
+    shirt: '/static/outfit_shirt.png',
+    blazer: '/static/outfit_blazer.png',
+    suit: '/static/outfit_suit.png',
+    convocation: '/static/outfit_convocation.png'
+  };
+
   document.querySelectorAll('.outfit-card').forEach(card => {
     card.addEventListener('click', () => {
       document.querySelectorAll('.outfit-card').forEach(c => c.classList.remove('active'));
@@ -2410,6 +2418,19 @@
       if (state.outfit === 'shirt') $('overlayShirt').classList.add('visible');
       else if (state.outfit === 'blazer') $('overlayBlazer').classList.add('visible');
       else if (state.outfit === 'suit') $('overlaySuit').classList.add('visible');
+
+      // Swap preview image: show sample for outfits, user photo for original
+      const previewImg = $('previewImg');
+      if (previewImg) {
+        if (state.outfit === 'none') {
+          // Restore user's actual photo
+          const photoSrc = state.croppedUrl || (getSelectedPhoto() ? getSelectedPhoto().url : null);
+          if (photoSrc) previewImg.src = photoSrc;
+        } else if (OUTFIT_SAMPLES[state.outfit]) {
+          // Show outfit sample reference image
+          previewImg.src = OUTFIT_SAMPLES[state.outfit];
+        }
+      }
     });
   });
 
