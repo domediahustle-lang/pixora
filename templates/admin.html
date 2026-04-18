@@ -3,23 +3,25 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Dashboard &middot; pro photo admin</title>
+  <title>Dashboard · Erys Labs Admin</title>
+  <link rel="icon" href="https://www.eryslabs.com/favicon.ico" type="image/x-icon">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
   <style>
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
     body{
-      font-family:'DM Sans',system-ui,sans-serif;
-      background:#faf8f5;color:#1a1a2e;
+      font-family:'Space Grotesk',system-ui,sans-serif;
+      background:#F7F7F7;color:#141414;
       min-height:100vh;display:flex;
     }
     /* Sidebar */
     .sidebar{
       width:240px;min-height:100vh;
-      background:#fff;
-      border-right:1.5px solid #eae8e4;
+      background:rgba(255,255,255,.85);
+      backdrop-filter:blur(20px);
+      border-right:1.5px solid #E7E7E7;
       padding:28px 20px;
       display:flex;flex-direction:column;
       position:fixed;left:0;top:0;bottom:0;
@@ -47,8 +49,8 @@
       color:#64748b;text-decoration:none;
       transition:all .15s;margin-bottom:2px;
     }
-    .nav-link:hover{background:#f5f3f0;color:#1a1a2e}
-    .nav-link.active{background:#eeebf5;color:#3730a3;font-weight:600}
+    .nav-link:hover{background:#F8E7E4;color:#141414}
+    .nav-link.active{background:#F8E7E4;color:#FD5836;font-weight:600}
     .nav-link svg{width:18px;height:18px;flex-shrink:0}
     .sidebar-footer{margin-top:auto;padding-top:20px;border-top:1px solid #eae8e4}
     .logout-btn{
@@ -82,20 +84,23 @@
       gap:14px;margin-bottom:28px;
     }
     .stat-card{
-      background:#fff;border:1.5px solid #eae8e4;
-      border-radius:14px;padding:22px 24px;
+      background:rgba(255,255,255,.75);backdrop-filter:blur(12px);
+      border:1.5px solid #E7E7E7;
+      border-radius:12px;padding:24px 26px;
       position:relative;overflow:hidden;
+      transition:transform .2s,box-shadow .2s;
     }
+    .stat-card:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,.06)}
     .stat-card::after{
       content:'';position:absolute;
       top:0;right:0;width:60px;height:60px;
       border-radius:0 0 0 40px;
       opacity:.06;
     }
-    .stat-card:nth-child(1)::after{background:#3730a3}
+    .stat-card:nth-child(1)::after{background:#FD5836}
     .stat-card:nth-child(2)::after{background:#059669}
     .stat-card:nth-child(3)::after{background:#d97706}
-    .stat-card:nth-child(4)::after{background:#e85d4a}
+    .stat-card:nth-child(4)::after{background:#FD5836}
     .stat-label{
       font-size:.78rem;font-weight:500;
       color:#94a3b8;letter-spacing:.02em;
@@ -103,8 +108,8 @@
     }
     .stat-value{
       font-size:1.8rem;font-weight:700;
-      letter-spacing:-.03em;color:#1a1a2e;
-      font-family:'DM Mono','DM Sans',monospace;
+      letter-spacing:-.03em;color:#141414;
+      font-family:'JetBrains Mono','Space Grotesk',monospace;
     }
     .stat-sub{
       font-size:.78rem;color:#94a3b8;margin-top:4px;
@@ -116,9 +121,10 @@
       letter-spacing:-.02em;margin-bottom:16px;
     }
     .chart-wrap{
-      background:#fff;border:1.5px solid #eae8e4;
-      border-radius:14px;padding:24px;
-      margin-bottom:28px;
+      background:rgba(255,255,255,.75);backdrop-filter:blur(12px);
+      border:1.5px solid #E7E7E7;
+      border-radius:12px;padding:28px;
+      margin-bottom:32px;
     }
     .chart-header{
       display:flex;align-items:center;
@@ -135,15 +141,16 @@
       color:#64748b;cursor:pointer;transition:all .15s;
     }
     .chart-toggle button.active{
-      background:#3730a3;color:#fff;border-color:#3730a3;
+      background:#FD5836;color:#fff;border-color:#FD5836;
     }
     .chart-toggle button:hover:not(.active){background:#f5f3f0}
     #activityChart{max-height:200px}
 
     /* Users table */
     .table-wrap{
-      background:#fff;border:1.5px solid #eae8e4;
-      border-radius:14px;overflow:hidden;
+      background:rgba(255,255,255,.75);backdrop-filter:blur(12px);
+      border:1.5px solid #E7E7E7;
+      border-radius:12px;overflow:hidden;
     }
     .table-header{
       display:flex;align-items:center;
@@ -158,7 +165,7 @@
       color:#1a1a2e;outline:none;width:220px;
       transition:border-color .2s;
     }
-    .search-input:focus{border-color:#3730a3}
+    .search-input:focus{border-color:#FD5836}
     .search-input::placeholder{color:#b0aead}
     table{width:100%;border-collapse:collapse}
     thead th{
@@ -179,7 +186,7 @@
     tbody tr:hover{background:#faf8f5}
     tbody tr.expanded{background:#f5f3f0}
     .session-id{
-      font-family:'DM Mono',monospace;
+      font-family:'JetBrains Mono',monospace;
       font-size:.8rem;color:#64748b;
     }
     .status-dot{
@@ -232,8 +239,8 @@
   <!-- Sidebar -->
   <aside class="sidebar">
     <div class="sidebar-brand">
-      <img src="{{ url_for('static', filename='logo.png') }}" alt="erys labs"/>
-      <span>pro photo</span>
+      <div style="width:28px;height:28px;border-radius:6px;background:#FD5836;color:#fff;display:flex;align-items:center;justify-content:center;font-size:.6rem;font-weight:700;font-family:'JetBrains Mono',monospace;flex-shrink:0">:ry</div>
+      <span>erys labs</span>
     </div>
     <div class="nav-section">Overview</div>
     <a href="/admin" class="nav-link active">
@@ -376,7 +383,7 @@
           labels,
           datasets: [{
             data: values,
-            backgroundColor: '#3730a3',
+            backgroundColor: '#FD5836',
             borderRadius: 4,
             maxBarThickness: 32,
           }]
@@ -388,13 +395,13 @@
           scales: {
             x: {
               grid: { display: false },
-              ticks: { font: { family: "'DM Sans'", size: 11 }, color: '#94a3b8' }
+              ticks: { font: { family: "'Space Grotesk'", size: 11 }, color: '#94a3b8' }
             },
             y: {
               beginAtZero: true,
               grid: { color: '#f3f1ee' },
               ticks: {
-                font: { family: "'DM Sans'", size: 11 }, color: '#94a3b8',
+                font: { family: "'Space Grotesk'", size: 11 }, color: '#94a3b8',
                 stepSize: 1,
               }
             }
