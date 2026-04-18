@@ -530,6 +530,7 @@ OUTFIT_PROMPTS = {
     "shirt": "professional white formal dress shirt with clean collar, natural fabric folds, studio portrait lighting",
     "blazer": "professional dark navy blazer jacket over white dress shirt, clean collar, natural fabric, studio lighting",
     "suit": "professional dark formal business suit jacket with white dress shirt and dark silk tie, symmetrical collar, studio lighting",
+    "convocation": "black academic graduation gown with square mortarboard cap, university convocation attire, formal portrait lighting",
 }
 
 
