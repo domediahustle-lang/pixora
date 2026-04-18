@@ -2198,7 +2198,8 @@
     if (!photo) return;
 
     const img = $('cropImage');
-    img.src = state.croppedUrl || photo.url;
+    // Always use original photo — never the cropped output
+    img.src = photo.url;
 
     if (activeCropper) { activeCropper.destroy(); activeCropper = null; }
 
