@@ -1929,14 +1929,14 @@
     const headH  = Math.max(1, chinY - crownY);  // full head height
 
     // ── 3. CHEST TARGET ──
-    // Just neck + collar area (0.4× head below chin)
-    let chestY = chinY + headH * 0.4;
+    // 0.5× head below chin = neck + upper chest
+    let chestY = chinY + headH * 0.5;
 
     // ── 4. PRIMARY CROP ──
-    // Head = 75% of frame height (tight professional framing)
-    const HEAD_RATIO = 0.75;
-    // Eyes at 35% from top
-    const EYE_FROM_TOP = 0.35;
+    // Head = 62% of frame (balanced: fills frame without over-zoom)
+    const HEAD_RATIO = 0.62;
+    // Eyes at 38% from top
+    const EYE_FROM_TOP = 0.38;
 
     let cropH   = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;

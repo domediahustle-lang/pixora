@@ -437,9 +437,9 @@ def _center_subject_in_passport_frame(
     # ── 2. ANATOMY EXTRACTION ──
     # Default estimates from alpha bounding box
     crown_y = y0
-    chin_y  = y0 + bh * 0.35   # chin at ~35% of cutout height (typical half-body)
-    eye_y   = y0 + bh * 0.18   # eyes at ~18% of cutout height
-    shoulder_y = y0 + bh * 0.55 # shoulders at ~55%
+    chin_y  = y0 + bh * 0.40   # chin at ~40% of cutout height
+    eye_y   = y0 + bh * 0.20   # eyes at ~20% of cutout height
+    shoulder_y = y0 + bh * 0.60 # shoulders at ~60%
 
     # Override with Cloudinary face data if available
     if face_data and len(face_data) > 0:
@@ -449,7 +449,7 @@ def _center_subject_in_passport_frame(
         if fb and lm:
             f_top = fb.get("top", y0)
             f_h   = fb.get("height", bh * 0.35)
-            crown_y = f_top - f_h * 0.15  # hair/crown above face box
+            crown_y = f_top - f_h * 0.18  # hair/crown above face box
 
             le = lm.get("left_eye", {})
             re = lm.get("right_eye", {})
@@ -462,15 +462,14 @@ def _center_subject_in_passport_frame(
     head_h = max(1, chin_y - crown_y)
 
     # ── 3. CHEST TARGET ──
-    # Just include neck + collar area, NOT deep chest
-    # 0.4× head height below chin = neck + upper collar
-    chest_y = chin_y + head_h * 0.4
+    # 0.5× head height below chin = neck + upper chest/collar
+    chest_y = chin_y + head_h * 0.5
 
     # ── 4. PRIMARY CROP CALCULATION ──
-    # Head = 75% of frame height (tight professional framing)
-    HEAD_RATIO = 0.75
-    # Eyes at 35% from top
-    EYE_FROM_TOP = 0.35
+    # Head = 62% of frame height (balanced: fills frame without over-zoom)
+    HEAD_RATIO = 0.62
+    # Eyes at 38% from top
+    EYE_FROM_TOP = 0.38
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
@@ -486,7 +485,7 @@ def _center_subject_in_passport_frame(
     # ── 6. HEAD MARGIN CHECK ──
     crown_pos = (crown_y - crop_top) / crop_h
     if crown_pos < 0.03:
-        crop_top = crown_y - 0.04 * crop_h
+        crop_top = crown_y - 0.05 * crop_h
 
     # Re-verify chest
     crop_bottom = crop_top + crop_h
