@@ -2061,30 +2061,42 @@
     }
   }
 
-  /* Zoom cropper so the CROP BOX fills the viewport.
+  /* Zoom cropper so the CROP BOX fills the viewport AND centers it.
      This is the key to auto-adjust: for a full-body photo, it zooms in
      so only head/neck/shoulders are visible — hands/legs are out of frame. */
   function zoomToCropBox() {
     if (!activeCropper) return;
+
+    const cropData = activeCropper.getData(true);
+    const contData = activeCropper.getContainerData();
+    if (!cropData.width || !cropData.height) return;
+
+    // Target zoom: crop box fills ~85% of container
+    const targetZoomW = (contData.width * 0.85) / cropData.width;
+    const targetZoomH = (contData.height * 0.85) / cropData.height;
+    const targetZoom = Math.min(targetZoomW, targetZoomH);
+    const safeZoom = Math.max(targetZoom, 0.1);
+
+    // Zoom to the calculated level
+    activeCropper.zoomTo(safeZoom);
+
+    // After zoom settles, center the image so crop box is in the middle
     setTimeout(() => {
-      const cropData = activeCropper.getData();
-      const contData = activeCropper.getContainerData();
-      const imgData  = activeCropper.getImageData();
-      if (!cropData.width || !cropData.height) return;
+      const imgData = activeCropper.getImageData();
+      // Crop center in natural image coordinates
+      const cropCX = cropData.x + cropData.width / 2;
+      const cropCY = cropData.y + cropData.height / 2;
+      // Crop center in display coordinates (relative to image)
+      const cropDisplayCX = cropCX * safeZoom;
+      const cropDisplayCY = cropCY * safeZoom;
+      // Move image so crop center aligns with container center
+      const newLeft = (contData.width / 2) - cropDisplayCX;
+      const newTop = (contData.height / 2) - cropDisplayCY;
+      activeCropper.moveTo(newLeft, newTop);
 
-      // Calculate zoom so crop box fills ~85% of container
-      const currentRatio = imgData.width / imgData.naturalWidth;
-      const cropDisplayW = cropData.width * currentRatio;
-      const cropDisplayH = cropData.height * currentRatio;
-      const scaleW = contData.width / cropDisplayW;
-      const scaleH = contData.height / cropDisplayH;
-      const scaleFactor = Math.min(scaleW, scaleH) * 0.85;
-      const newZoom = currentRatio * scaleFactor;
-
-      activeCropper.zoomTo(Math.max(newZoom, 0.1));
-      $('zoomSlider').value = Math.max(newZoom, 0.1);
-      $('zoomVal').textContent = Math.round(Math.max(newZoom, 0.1) * 100) + '%';
-    }, 50);
+      $('zoomSlider').value = safeZoom;
+      $('zoomVal').textContent = Math.round(safeZoom * 100) + '%';
+    }, 60);
   }
 
   /* Default crop: cover the full image proportionally in the frame aspect ratio.
