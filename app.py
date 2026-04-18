@@ -941,24 +941,52 @@ def process():
 
     paste_w = passport_width + 2 * border
     paste_h = passport_height + 2 * border
+
+    # ── AUTO-SCALE for 4×6 paper ──
+    # On 4×6, full-size photos (600×750) don't fit 2 columns.
+    # Auto-scale to fit a 2-col × 3-row grid (6 photos per page).
+    avail_w = sheet_w - 2 * margin_x
+    avail_h = sheet_h - 2 * margin_y
+    target_cols = 2
+    target_rows = 3
+
+    max_photo_w = (avail_w - (target_cols - 1) * horizontal_gap) // target_cols
+    max_photo_h = (avail_h - (target_rows - 1) * spacing) // target_rows
+
+    if paste_w > max_photo_w or paste_h > max_photo_h:
+        scale = min(max_photo_w / paste_w, max_photo_h / paste_h)
+        paste_w = int(paste_w * scale)
+        paste_h = int(paste_h * scale)
+        # Scale all processed images to fit
+        passport_images = [
+            (img.resize((paste_w, paste_h), Image.LANCZOS), copies)
+            for img, copies in passport_images
+        ]
+        print(f"Auto-scaled photos to {paste_w}×{paste_h} for {sheet_w}×{sheet_h} sheet")
+
     pages = []
     # Keep sheet neutral white; bg_rgb is only for each cutout's internal background.
     page_bg = (255, 255, 255)
     current_page = Image.new("RGB", (sheet_w, sheet_h), page_bg)
-    x, y = margin_x, margin_y
+
+    # Center the grid on the page
+    cols_actual = min(target_cols, max(1, (avail_w + horizontal_gap) // (paste_w + horizontal_gap)))
+    grid_w = cols_actual * paste_w + (cols_actual - 1) * horizontal_gap
+    start_x = (sheet_w - grid_w) // 2
+    x, y = start_x, margin_y
 
     def new_page():
         nonlocal current_page, x, y
         pages.append(current_page)
         current_page = Image.new("RGB", (sheet_w, sheet_h), page_bg)
-        x, y = margin_x, margin_y
+        x, y = start_x, margin_y
 
     for passport_img, copies in passport_images:
         for _ in range(copies):
-            if x + paste_w > sheet_w - margin_x:
-                x = margin_x
+            if x + paste_w > sheet_w - margin_x + 5:  # +5 tolerance
+                x = start_x
                 y += paste_h + spacing
-            if y + paste_h > sheet_h - margin_y:
+            if y + paste_h > sheet_h - margin_y + 5:
                 new_page()
             current_page.paste(passport_img, (x, y))
             x += paste_w + horizontal_gap

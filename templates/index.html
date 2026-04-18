@@ -2416,7 +2416,7 @@
       el.innerHTML = '';
       if (!url) return;
 
-      const maxCells = state.paperSize === 'a4' ? 6 : 4;
+      const maxCells = 6; // 6 photos fit on both 4×6 (auto-scaled) and A4
       const totalCells = Math.min(state.copies, maxCells);
 
       // Adaptive columns: 1 copy → 1 col centered, 2-3 → 2 cols, 4+ → 2 cols
