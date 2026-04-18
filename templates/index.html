@@ -1524,11 +1524,19 @@
 
   function _showNoFacePopup() {
     const pick = NO_FACE_MESSAGES[Math.floor(Math.random() * NO_FACE_MESSAGES.length)];
-    const modal = $('noFaceModal');
-    $('noFaceEmoji').textContent = pick.emoji;
-    $('noFaceTitle').textContent = pick.title;
-    $('noFaceMsg').textContent = pick.msg;
+    const modal = document.getElementById('noFaceModal');
+    console.log('Showing no-face popup:', pick.title, 'Modal found:', !!modal);
+    if (!modal) {
+      // Modal not in DOM yet — use alert as fallback
+      alert(pick.emoji + ' ' + pick.title + '\n\n' + pick.msg + '\n\nPowered by Erys Labs 🚀');
+      return;
+    }
+    document.getElementById('noFaceEmoji').textContent = pick.emoji;
+    document.getElementById('noFaceTitle').textContent = pick.title;
+    document.getElementById('noFaceMsg').textContent = pick.msg;
     modal.classList.add('visible');
+    modal.style.opacity = '1';
+    modal.style.pointerEvents = 'auto';
   }
 
   /* ── Theme ── */
@@ -1697,7 +1705,7 @@
           photo._noFace = false;
           $('toStep1Btn').disabled = false;
         }
-      }).catch(() => {});
+      }).catch(err => { console.error('Face detection error:', err); });
     }
   }
 
