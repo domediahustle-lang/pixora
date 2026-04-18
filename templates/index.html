@@ -1681,6 +1681,21 @@
     updatePreview();
     // Kick off face-model preload NOW so it's ready by the time user reaches crop step
     _ensureFaceModel().catch(() => {});
+    // Validate: check for human face immediately
+    const photo = state.photos.find(p => p.id === id);
+    if (photo) {
+      _detectFace(photo.url).then(det => {
+        if (!det) {
+          _showNoFacePopup();
+          // Mark photo as invalid so user can't proceed
+          photo._noFace = true;
+          $('toStep1Btn').disabled = true;
+        } else {
+          photo._noFace = false;
+          $('toStep1Btn').disabled = false;
+        }
+      }).catch(() => {});
+    }
   }
 
   function removePhoto(id) {
