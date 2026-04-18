@@ -1972,13 +1972,23 @@
     const cropW    = cropH * frameAR;
     const cropLeft = faceCX - cropW / 2;
 
-    console.log(`📐 Crop: top=${Math.round(cropTop)} h=${Math.round(cropH)} chest@=${Math.round(chestY)} type=${inputType}`);
+    // ── 9. CLAMP COORDINATES ──
+    // Prevent extreme out-of-bounds that breaks zoom/center calculations
+    let finalX = cropLeft;
+    let finalY = Math.max(cropTop, -cropH * 0.1);
+    let finalW = Math.max(cropW, 40);
+    let finalH = Math.max(cropH, 40);
+    // Keep crop mostly within image horizontally
+    if (finalX < -finalW * 0.3) finalX = -finalW * 0.3;
+    if (finalX > iW - finalW * 0.7) finalX = iW - finalW * 0.7;
+
+    console.log(`📐 Crop: x=${Math.round(finalX)} y=${Math.round(finalY)} w=${Math.round(finalW)} h=${Math.round(finalH)} type=${inputType}`);
 
     return {
-      x: cropLeft,
-      y: cropTop,
-      width:  Math.max(cropW, 40),
-      height: Math.max(cropH, 40)
+      x: finalX,
+      y: finalY,
+      width:  finalW,
+      height: finalH
     };
   }
 
@@ -2060,63 +2070,51 @@
     }
   }
 
-  /* Zoom cropper so the CROP BOX fills the viewport AND centers it.
-     Uses a 3-step process: zoom image → move to center crop → resize crop box.
-     This is the key to auto-adjust: for a full-body photo, it zooms in
-     so only head/neck/shoulders are visible — hands/legs are out of frame. */
-  function zoomToCropBox() {
+  /* Focus the cropper viewport on a specific crop region.
+     Clean approach: zoom → position canvas → set crop data.
+     Never calls setCropBoxData — lets CropperJS manage the crop box naturally. */
+  function _focusOnCrop(cropData) {
     if (!activeCropper) return;
 
-    const cropData = activeCropper.getData(true);
+    const imgData = activeCropper.getImageData();
     const contData = activeCropper.getContainerData();
     if (!cropData.width || !cropData.height) return;
 
-    // Step 1: Calculate zoom so the crop region fills ~90% of container
-    const targetZoomW = (contData.width * 0.90) / cropData.width;
-    const targetZoomH = (contData.height * 0.90) / cropData.height;
-    const targetZoom = Math.min(targetZoomW, targetZoomH);
-    const safeZoom = Math.max(targetZoom, 0.15);
+    // Step 1: Calculate zoom so crop fills ~85% of container
+    const zoomW = (contData.width * 0.85) / cropData.width;
+    const zoomH = (contData.height * 0.85) / cropData.height;
+    const idealZoom = Math.min(zoomW, zoomH);
+    const safeZoom = Math.max(Math.min(idealZoom, 3), 0.1);
 
     // Step 2: Apply zoom
     activeCropper.zoomTo(safeZoom);
 
-    // Step 3: After zoom, move canvas so crop center is at container center
+    // Step 3: After zoom settles, position canvas so crop is centered, then set crop
     setTimeout(() => {
-      const canvasData = activeCropper.getCanvasData();
-      // Crop center in display coordinates
-      const cropCX = canvasData.left + (cropData.x * safeZoom);
-      const cropCY = canvasData.top + (cropData.y * safeZoom);
-      const cropDisplayCX = cropCX + (cropData.width * safeZoom) / 2;
-      const cropDisplayCY = cropCY + (cropData.height * safeZoom) / 2;
-      // Shift canvas so crop center = container center
-      const offsetX = (contData.width / 2) - cropDisplayCX;
-      const offsetY = (contData.height / 2) - cropDisplayCY;
-      activeCropper.moveTo(canvasData.left + offsetX, canvasData.top + offsetY);
+      const canvas = activeCropper.getCanvasData();
+      const actualZoom = canvas.width / imgData.naturalWidth;
 
-      // Step 4: Expand crop box to fill container display area
+      // Calculate canvas position that centers the crop in the container
+      const cropCenterX = cropData.x + cropData.width / 2;
+      const cropCenterY = cropData.y + cropData.height / 2;
+      const targetLeft = contData.width / 2 - cropCenterX * actualZoom;
+      const targetTop = contData.height / 2 - cropCenterY * actualZoom;
+
+      // Move canvas to center the crop region
+      activeCropper.moveTo(targetLeft, targetTop);
+
+      // Step 4: Set crop data at the new zoom — crop box appears centered
       setTimeout(() => {
-        const cropBoxAR = cropData.width / cropData.height;
-        const contAR = contData.width / contData.height;
-        let cbW, cbH;
-        if (cropBoxAR > contAR) {
-          cbW = contData.width * 0.88;
-          cbH = cbW / cropBoxAR;
-        } else {
-          cbH = contData.height * 0.88;
-          cbW = cbH * cropBoxAR;
-        }
-        activeCropper.setCropBoxData({
-          left: (contData.width - cbW) / 2,
-          top: (contData.height - cbH) / 2,
-          width: cbW,
-          height: cbH
-        });
+        activeCropper.setData(cropData);
 
-        $('zoomSlider').value = safeZoom;
-        $('zoomVal').textContent = Math.round(safeZoom * 100) + '%';
-        syncCropPreview();
-      }, 80);
-    }, 80);
+        // Update zoom UI
+        $('zoomSlider').value = actualZoom;
+        $('zoomVal').textContent = Math.round(actualZoom * 100) + '%';
+
+        // Sync preview after everything settles
+        setTimeout(syncCropPreview, 150);
+      }, 120);
+    }, 180);
   }
 
   /* Default crop: cover the full image proportionally in the frame aspect ratio.
@@ -2172,13 +2170,9 @@
           ? '📸 Close-up detected → Expanded to show neck & shoulders'
           : '👤 Portrait detected → Passport framing applied';
         const cropData = _calcPassportCrop(det, state.frameW / state.frameH);
-        // Set the crop region (head+neck+shoulders)
-        activeCropper.setData(cropData);
-        // Wait for setData to settle, then zoom into the crop region
-        setTimeout(() => {
-          _updateCropperBgColor();
-          zoomToCropBox();  // handles zoom + center + crop box resize + preview sync
-        }, 200);
+        // Apply background color and focus the viewport on the calculated crop
+        _updateCropperBgColor();
+        _focusOnCrop(cropData);
         if (!silent) showToast(`✅ ${typeLabel}`, 'success');
       }
     } catch(e) {
@@ -2219,7 +2213,7 @@
       zoomOnTouch: true,
       zoomOnWheel: true,
       cropBoxMovable: true,
-      cropBoxResizable: false,
+      cropBoxResizable: true,
       minCropBoxWidth: 60,
       minCropBoxHeight: 60,
       async ready() {
