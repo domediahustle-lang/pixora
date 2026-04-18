@@ -1476,6 +1476,9 @@
       <div class="preview-bg-note" id="previewBgNote" style="display:none">
         🎨 Background color shown — applied during generation
       </div>
+      <div class="preview-bg-note" id="previewOutfitNote" style="display:none">
+        👔 <span id="previewOutfitLabel">Original</span> — applied during generation
+      </div>
     </div>
   </aside>
 
@@ -2546,6 +2549,19 @@
       document.querySelectorAll('.outfit-card').forEach(c => c.classList.remove('active'));
       card.classList.add('active');
       state.outfit = card.dataset.outfit;
+
+      // Update outfit indicator in preview
+      const outfitNote = $('previewOutfitNote');
+      const outfitLabel = $('previewOutfitLabel');
+      const outfitNames = { none:'Original', shirt:'Formal Shirt', blazer:'Blazer', suit:'Full Suit', convocation:'Convocation Gown' };
+      if (outfitNote && outfitLabel) {
+        if (state.outfit === 'none') {
+          outfitNote.style.display = 'none';
+        } else {
+          outfitNote.style.display = 'block';
+          outfitLabel.textContent = outfitNames[state.outfit] || state.outfit;
+        }
+      }
 
       // Swap preview image: show sample for outfits, user photo for original
       const previewImg = $('previewImg');
