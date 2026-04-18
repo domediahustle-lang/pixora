@@ -450,7 +450,7 @@ def _center_subject_in_passport_frame(
             f_left = fb.get("left", x0)
             f_w    = fb.get("width", bw * 0.5)
             f_h    = fb.get("height", bh * 0.35)
-            crown_y = f_top - f_h * 0.18
+            crown_y = f_top - f_h * 0.25
 
             le = lm.get("left_eye", {})
             re = lm.get("right_eye", {})
@@ -468,14 +468,14 @@ def _center_subject_in_passport_frame(
     head_h = max(1, chin_y - crown_y)
 
     # ── 3. CHEST TARGET ──
-    # Extend 0.5× head height below chin for neck + upper shoulders
-    chest_y = chin_y + head_h * 0.5
+    # Extend 0.3× head height below chin for neck + collar
+    chest_y = chin_y + head_h * 0.30
 
     # ── 4. PRIMARY CROP CALCULATION ──
-    # ICAO 9303: Head (crown→chin) = 70% of frame height
-    # Eyes at 35% from top of frame
-    HEAD_RATIO = 0.70
-    EYE_FROM_TOP = 0.35
+    # ICAO 9303: Head (crown→chin) = 65% of frame height
+    # Eyes at 38% from top of frame
+    HEAD_RATIO = 0.65
+    EYE_FROM_TOP = 0.38
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
@@ -494,10 +494,10 @@ def _center_subject_in_passport_frame(
             crop_h = needed_h
 
     # ── 7. HEAD MARGIN CHECK ──
-    # Ensure at least 4% margin above crown
+    # Ensure at least 8% margin above crown
     crown_pos = (crown_y - crop_top) / crop_h
-    if crown_pos < 0.03:
-        crop_top = crown_y - 0.05 * crop_h
+    if crown_pos < 0.08:
+        crop_top = crown_y - 0.10 * crop_h
 
     # Re-verify chest
     crop_bottom = crop_top + crop_h
