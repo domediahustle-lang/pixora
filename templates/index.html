@@ -1899,16 +1899,26 @@
             console.log('Face detected but REJECTED — skin tone does not match human');
             return null;
           }
+        } else {
+          // FaceDetector ran but found no face at all
+          console.log('FaceDetector found no face — not a human portrait');
+          return null;
         }
       } catch(e) { console.warn('FaceDetector API error:', e); }
     }
 
-    // No detector available — heuristic fallback
+    // No detector available — heuristic fallback with skin-tone check
     console.log('Using heuristic face estimation (no AI available)');
     const estFaceW = iW * 0.40;
     const estFaceH = iH * 0.35;
     const estFaceL = (iW - estFaceW) / 2;
     const estFaceT = iH * 0.10;
+    // Even with heuristic, validate skin tone
+    const isHuman = _validateSkinTone(ctx, estFaceL, estFaceT, estFaceW, estFaceH, iW, iH);
+    if (!isHuman) {
+      console.log('Heuristic face region has no human skin tone — rejected');
+      return null;
+    }
     return {
       fL: estFaceL, fT: estFaceT,
       fR: estFaceL + estFaceW, fB: estFaceT + estFaceH,
