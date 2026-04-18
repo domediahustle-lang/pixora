@@ -2064,40 +2064,43 @@
     const faceH  = fB - fT;
     let faceCX = (fL + fR) / 2;
     const inputType = _classifyInputType(det);
-    console.log(`📐 Input type: ${inputType} (face=${Math.round(faceH)}px, ratio=${(faceH/iH*100).toFixed(0)}%)`);
+    console.log(`📐 Input: type=${inputType}, face=[${Math.round(fL)},${Math.round(fT)},${Math.round(fR)},${Math.round(fB)}], faceH=${Math.round(faceH)}, image=${iW}×${iH}, ratio=${(faceH/iH*100).toFixed(0)}%, frameAR=${frameAR.toFixed(2)}`);
 
     // ── 1. EYE LEVEL & HORIZONTAL CENTER ──
     let eyeY;
     if (landmarks && landmarks.length >= 2) {
       eyeY = (landmarks[0][1] + landmarks[1][1]) / 2;
-      // Use eye midpoint for precise horizontal centering
       faceCX = (landmarks[0][0] + landmarks[1][0]) / 2;
+      console.log(`📐 Eyes from landmarks: eyeY=${Math.round(eyeY)}, faceCX=${Math.round(faceCX)}`);
     } else {
       eyeY = fT + faceH * 0.38;
+      console.log(`📐 Eyes estimated: eyeY=${Math.round(eyeY)}`);
     }
 
     // ── 2. HEAD ANATOMY ──
-    const crownY = fT - faceH * 0.25;  // generous crown estimate for hair
-    const chinY  = fB;                   // chin = bottom of detector box
-    const headH  = Math.max(1, chinY - crownY);  // full head height
+    const crownY = fT - faceH * 0.25;
+    const chinY  = fB;
+    const headH  = Math.max(1, chinY - crownY);
+    console.log(`📐 Head: crownY=${Math.round(crownY)}, chinY=${Math.round(chinY)}, headH=${Math.round(headH)}`);
 
     // ── 3. CHEST TARGET ──
-    // 0.3× head below chin = neck + collar only
     let chestY = chinY + headH * 0.30;
+    console.log(`📐 Chest: chestY=${Math.round(chestY)}`);
 
     // ── 4. PRIMARY CROP ──
-    // ICAO 9303: Head = 65% of frame, eyes at 38% from top
     const HEAD_RATIO = 0.65;
     const EYE_FROM_TOP = 0.38;
 
     let cropH   = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
+    console.log(`📐 Primary crop: cropH=${Math.round(cropH)}, cropTop=${Math.round(cropTop)}`);
 
     // ── 5. CHIN POSITION FAILSAFE ──
-    // If chin below 78% of frame, expand crop slightly
     let chinInFrame = (chinY - cropTop) / cropH;
+    console.log(`📐 Chin in frame: ${(chinInFrame*100).toFixed(1)}%`);
     if (chinInFrame > 0.78) {
       cropH = (chinY - cropTop) / 0.75;
+      console.log(`📐 Chin failsafe: expanded cropH to ${Math.round(cropH)}`);
     }
 
     // ── 6. CHEST INCLUSION ──
@@ -2105,20 +2108,24 @@
     if (chestY > cropBottom - cropH * 0.02) {
       const neededH = (chestY - cropTop) / 0.97;
       if (neededH > cropH) {
+        console.log(`📐 Chest inclusion: expanding cropH from ${Math.round(cropH)} to ${Math.round(neededH)}`);
         cropH = neededH;
       }
     }
 
     // ── 7. HEAD MARGIN CHECK ──
     const crownPos = (crownY - cropTop) / cropH;
+    console.log(`📐 Crown position: ${(crownPos*100).toFixed(1)}% from top`);
     if (crownPos < 0.08) {
       cropTop = crownY - 0.10 * cropH;
+      console.log(`📐 Head margin fix: new cropTop=${Math.round(cropTop)}`);
     }
 
     // Re-verify chest
     cropBottom = cropTop + cropH;
     if (chestY > cropBottom - cropH * 0.01) {
       cropH = (chestY - cropTop) / 0.98;
+      console.log(`📐 Re-verify chest: expanded cropH to ${Math.round(cropH)}`);
     }
 
     // ── 8. FIT INTO ASPECT RATIO ──
@@ -2126,16 +2133,15 @@
     const cropLeft = faceCX - cropW / 2;
 
     // ── 9. CLAMP COORDINATES ──
-    // Prevent extreme out-of-bounds that breaks zoom/center calculations
     let finalX = cropLeft;
     let finalY = Math.max(cropTop, -cropH * 0.1);
     let finalW = Math.max(cropW, 40);
     let finalH = Math.max(cropH, 40);
-    // Keep crop mostly within image horizontally
     if (finalX < -finalW * 0.3) finalX = -finalW * 0.3;
     if (finalX > iW - finalW * 0.7) finalX = iW - finalW * 0.7;
 
-    console.log(`📐 Crop: x=${Math.round(finalX)} y=${Math.round(finalY)} w=${Math.round(finalW)} h=${Math.round(finalH)} type=${inputType}`);
+    console.log(`📐 FINAL CROP: x=${Math.round(finalX)} y=${Math.round(finalY)} w=${Math.round(finalW)} h=${Math.round(finalH)}`);
+    console.log(`📐 Head fills ${(headH/finalH*100).toFixed(0)}% of frame, eyes at ${((eyeY-finalY)/finalH*100).toFixed(0)}% from top`);
 
     return {
       x: finalX,
