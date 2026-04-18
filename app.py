@@ -94,7 +94,7 @@ def require_login_and_touch_account():
     if not aid:
         # Do not redirect POST /process: fetch() would follow to login HTML and
         # treat it as a PDF blob, showing a false "success" with embed login UI.
-        if request.path == "/process" and request.method == "POST":
+        if request.path in ("/process", "/process-photo") and request.method == "POST":
             return jsonify({"error": "Unauthorized"}), 401
         return redirect(url_for("auth_login", next=request.full_path))
     try:
@@ -853,6 +853,74 @@ def process():
     response.headers["Content-Disposition"] = (
         "attachment; filename=passport-sheet.pdf"
     )
+    return response
+
+
+@app.route("/process-photo", methods=["POST"])
+def process_photo():
+    """Return a single processed passport photo as JPEG (no PDF sheet)."""
+    t_start = time.time()
+    aid = session.get("account_id")
+    if not aid:
+        return {"error": "Unauthorized"}, 401
+
+    template = request.form.get("template", "passport")
+
+    DPI = 300
+    if template == "standard_id":
+        passport_width = 480
+        passport_height = 600
+    elif template == "square":
+        passport_width = 600
+        passport_height = 600
+    else:
+        passport_width = int(request.form.get("width", 600))
+        passport_height = int(passport_width * 1.25)
+
+    bg_rgb = _parse_bg_rgb(request.form)
+    outfit = request.form.get("outfit", "none")
+    fmt = request.form.get("format", "jpg").lower()
+
+    file = request.files.get("image_0") or request.files.get("image")
+    if not file:
+        return "No image uploaded", 400
+
+    img_bytes = file.read()
+
+    try:
+        img = process_single_image(
+            img_bytes, bg_rgb, passport_width, passport_height, outfit=outfit
+        )
+    except Exception as e:
+        err_str = str(e)
+        elapsed_ms = int((time.time() - t_start) * 1000)
+        if "410" in err_str or "face" in err_str.lower():
+            log_job(aid, 1, 1, "error", "face_detection_failed", elapsed_ms)
+            return {"error": "face_detection_failed"}, 410
+        elif "429" in err_str or "quota" in err_str.lower() or "credit" in err_str.lower():
+            log_job(aid, 1, 1, "error", "quota_exceeded", elapsed_ms)
+            return {"error": "quota_exceeded"}, 429
+        else:
+            log_job(aid, 1, 1, "error", err_str, elapsed_ms)
+            return {"error": f"{e.__class__.__name__}: {err_str}"}, 500
+
+    output = BytesIO()
+    if fmt == "png":
+        img.save(output, format="PNG")
+        mime = "image/png"
+        ext = "png"
+    else:
+        img.save(output, format="JPEG", quality=95, dpi=(300, 300))
+        mime = "image/jpeg"
+        ext = "jpg"
+    output.seek(0)
+
+    elapsed_ms = int((time.time() - t_start) * 1000)
+    log_job(aid, 1, 1, "success", None, elapsed_ms)
+
+    response = make_response(output.getvalue())
+    response.headers["Content-Type"] = mime
+    response.headers["Content-Disposition"] = f"attachment; filename=passport-photo.{ext}"
     return response
 
 

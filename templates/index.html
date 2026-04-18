@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
   <meta http-equiv="Pragma" content="no-cache"/>
   <meta http-equiv="Expires" content="0"/>
-  <!-- APP VERSION: 2026-04-18-v6 -->
+  <!-- APP VERSION: 2026-04-18-v7 -->
   <title>ProPhoto — Professional Passport Photos</title>
   <meta name="description" content="Generate professional passport photos instantly. Remove background, crop, and download print-ready sheets in seconds."/>
   <link rel="icon" href="{{ url_for('static', filename='logo.png') }}" type="image/png">
@@ -757,17 +757,28 @@
     .result-check svg { width: 28px; height: 28px; }
     .result-title { font-size: 1.2rem; font-weight: 800; margin-bottom: 4px; }
     .result-sub { font-size: .85rem; color: var(--muted); margin-bottom: 24px; }
+    .download-btn-row {
+      display: flex; gap: 10px; justify-content: center;
+      flex-wrap: wrap; margin-bottom: 8px;
+    }
     .btn-download {
       display: inline-flex; align-items: center; gap: 8px;
-      padding: 14px 32px; border-radius: var(--radius-sm);
+      padding: 14px 28px; border-radius: var(--radius-sm);
       background: var(--primary); color: #fff;
-      font-size: .95rem; font-weight: 700; font-family: inherit;
+      font-size: .88rem; font-weight: 700; font-family: inherit;
       border: none; cursor: pointer;
       transition: all var(--transition);
       box-shadow: 0 4px 14px rgba(79,70,229,.3);
     }
-    .btn-download:hover { background: var(--primary-dark); transform: translateY(-1px); }
+    .btn-download:hover { background: var(--primary-dark); transform: translateY(-1px); box-shadow: 0 6px 20px rgba(79,70,229,.4); }
+    .btn-download:disabled { opacity: .4; cursor: not-allowed; transform: none; box-shadow: none; }
     .btn-download svg { width: 18px; height: 18px; }
+    .btn-download-photo {
+      background: linear-gradient(135deg, #059669, #10B981);
+      box-shadow: 0 4px 14px rgba(5,150,105,.3);
+    }
+    .btn-download-photo:hover { background: linear-gradient(135deg, #047857, #059669); box-shadow: 0 6px 20px rgba(5,150,105,.4); }
+    .btn-download-photo:disabled { opacity: .4; cursor: not-allowed; transform: none; box-shadow: none; }
     .btn-new-sheet {
       display: block; margin: 14px auto 0;
       background: none; border: none; color: var(--muted);
@@ -1286,10 +1297,16 @@
         <h3 class="result-title">Your sheet is ready!</h3>
         <p class="result-sub">Print-ready A4 at 300 DPI. Looking sharp ✨</p>
         <div class="print-preview-wrap"><div id="printPreview" class="print-preview"></div></div>
-        <button class="btn-download" id="downloadBtn">
-          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2"/></svg>
-          Download PDF
-        </button>
+        <div class="download-btn-row">
+          <button class="btn-download" id="downloadBtn">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2"/></svg>
+            Download PDF
+          </button>
+          <button class="btn-download btn-download-photo" id="downloadPhotoBtn">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            Download Photo
+          </button>
+        </div>
         <button class="btn-new-sheet" id="newSheetBtn">↩ Start over with a new photo</button>
         <div id="pdfEmbedWrap"><embed id="pdfEmbed" type="application/pdf"/></div>
       </div>
@@ -1317,9 +1334,9 @@
         <div class="format-section">
           <p class="format-label">Download Format</p>
           <div class="format-row">
-            <button class="format-btn active" data-fmt="pdf" id="fmtPdf">PDF<br/><span style="font-size:.65rem;font-weight:400">Print-ready</span></button>
-            <button class="format-btn" data-fmt="jpg" id="fmtJpg">JPG <span class="soon">Soon</span></button>
-            <button class="format-btn" data-fmt="png" id="fmtPng">PNG <span class="soon">Soon</span></button>
+            <button class="format-btn active" data-fmt="pdf" id="fmtPdf">PDF<br/><span style="font-size:.65rem;font-weight:400">Print sheet</span></button>
+            <button class="format-btn" data-fmt="jpg" id="fmtJpg">JPG<br/><span style="font-size:.65rem;font-weight:400">Single photo</span></button>
+            <button class="format-btn" data-fmt="png" id="fmtPng">PNG<br/><span style="font-size:.65rem;font-weight:400">Single photo</span></button>
           </div>
         </div>
 
@@ -1459,7 +1476,7 @@
   try { if (typeof emailjs !== 'undefined') emailjs.init("XJqjmVHK4ISEX0Zam"); } catch(e) {}
 
   /* ── State ── */
-  console.log('📸 ProPhoto v2026-04-18-v6 loaded');
+  console.log('📸 ProPhoto v2026-04-18-v7 loaded');
   const state = {
     photos: [],
     nextId: 1,
@@ -1477,6 +1494,8 @@
     border: 2,
     outfit: 'none',
     pdfBlobUrl: null,
+    photoBlobUrl: null,
+    photoFormat: 'jpg',
   };
 
   let activeCropper = null;
@@ -2281,7 +2300,6 @@
       document.querySelectorAll('.format-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       state.format = btn.dataset.fmt;
-      if (state.format !== 'pdf') showToast(`${state.format.toUpperCase()} export coming soon! Using PDF for now.`, 'info');
     });
   });
 
@@ -2426,6 +2444,35 @@
       const blob = await resp.blob();
       state.pdfBlobUrl = URL.createObjectURL(blob);
 
+      // Generate the single-photo download from the cropped image (no extra API call)
+      state.photoFormat = state.format === 'png' ? 'png' : 'jpg';
+      try {
+        // Use the full-res cropped blob (frameW × frameH), fallback to preview
+        const photoSrc = state.croppedUrl || $('previewImg').src;
+        if (photoSrc) {
+          const photoImg = new Image();
+          photoImg.crossOrigin = 'anonymous';
+          photoImg.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = photoImg.naturalWidth;
+            canvas.height = photoImg.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            // Fill bg color first for JPG (no transparency)
+            ctx.fillStyle = `rgb(${state.bgR},${state.bgG},${state.bgB})`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(photoImg, 0, 0);
+            const mime = state.photoFormat === 'png' ? 'image/png' : 'image/jpeg';
+            canvas.toBlob(photoBlob => {
+              if (photoBlob) {
+                state.photoBlobUrl = URL.createObjectURL(photoBlob);
+                $('downloadPhotoBtn').disabled = false;
+              }
+            }, mime, 0.95);
+          };
+          photoImg.src = photoSrc;
+        }
+      } catch(e) { /* photo blob fallback — PDF still works */ }
+
       setTimeout(() => {
         $('processingWrap').classList.remove('visible');
         $('resultWrap').classList.add('visible');
@@ -2448,6 +2495,7 @@
     $('processingWrap').classList.remove('visible');
     $('downloadSetupWrap').style.display = 'block';
     $('processProgressBar').style.width = '0%';
+    $('downloadPhotoBtn').disabled = true;
   }
 
   $('downloadBtn').addEventListener('click', () => {
@@ -2456,9 +2504,17 @@
     a.href = state.pdfBlobUrl; a.download = 'passport-sheet.pdf'; a.click();
   });
 
+  $('downloadPhotoBtn').addEventListener('click', async () => {
+    if (!state.photoBlobUrl) return;
+    const a = document.createElement('a');
+    const ext = state.photoFormat || 'jpg';
+    a.href = state.photoBlobUrl; a.download = `passport-photo.${ext}`; a.click();
+  });
+
   $('newSheetBtn').addEventListener('click', () => {
     state.photos = []; state.nextId = 0; state.selectedId = null;
     state.croppedBlob = null; state.croppedUrl = null; state.pdfBlobUrl = null;
+    state.photoBlobUrl = null; state.photoFormat = 'jpg';
     state.outfit = 'none';
     document.querySelectorAll('.outfit-card').forEach((c,i) => c.classList.toggle('active', i === 0));
     ['overlayShirt','overlayBlazer','overlaySuit'].forEach(id => $(id).classList.remove('visible'));
