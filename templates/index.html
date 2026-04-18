@@ -1774,7 +1774,10 @@
     state.frameH = Math.max(100, pxH);
     updatePreview();
     // Intelligent Re-adjust on custom size change
-    if (activeCropper) runAutoAdjust(true);
+    if (activeCropper) {
+      activeCropper.setAspectRatio(state.frameW / state.frameH);
+      runAutoAdjust(true);
+    }
   }
 
   /* ── STEP 2: Crop ── */
@@ -2081,9 +2084,12 @@
     if (!cropData.width || !cropData.height) return;
 
     // Step 1: Calculate zoom so crop fills ~85% of container
-    const zoomW = (contData.width * 0.85) / cropData.width;
+    // Use HEIGHT-based zoom (height is always face-driven).
+    // Using Math.min(zoomW, zoomH) over-shrinks for wide/square formats.
     const zoomH = (contData.height * 0.85) / cropData.height;
-    const idealZoom = Math.min(zoomW, zoomH);
+    const zoomW = (contData.width * 0.85) / cropData.width;
+    // Use height-based zoom, but cap if crop would overflow container width
+    const idealZoom = Math.min(zoomH, zoomW * 1.2);
     const safeZoom = Math.max(Math.min(idealZoom, 3), 0.1);
 
     // Step 2: Apply zoom
