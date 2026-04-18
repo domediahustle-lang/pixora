@@ -801,19 +801,12 @@ def process_single_image(
 
     if pre_cropped:
         # Frontend already framed the image — skip re-framing.
-        # Just composite the subject onto the bg color canvas at target size.
-        # Resize subject to fit frame while preserving aspect ratio.
-        subj_w, subj_h = enh_rgb.size
-        scale = min(frame_w / subj_w, frame_h / subj_h)
-        new_w = max(1, int(subj_w * scale))
-        new_h = max(1, int(subj_h * scale))
-        resized_rgb = enh_rgb.resize((new_w, new_h), Image.LANCZOS)
-        resized_alpha = alpha_cutout.resize((new_w, new_h), Image.LANCZOS)
-        # Center on canvas
-        paste_x = (frame_w - new_w) // 2
-        paste_y = (frame_h - new_h) // 2
+        # Image is already at the correct aspect ratio from the cropper.
+        # Resize to exact frame dimensions and composite onto bg color.
+        resized_rgb = enh_rgb.resize((frame_w, frame_h), Image.LANCZOS)
+        resized_alpha = alpha_cutout.resize((frame_w, frame_h), Image.LANCZOS)
         frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
-        frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
+        frame.paste(resized_rgb, (0, 0), resized_alpha)
         return frame
 
     return _center_subject_in_passport_frame(
