@@ -1855,73 +1855,108 @@
     await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = imgSrc; });
     const iW = img.naturalWidth;
     const iH = img.naturalHeight;
-    let aiAttempted = false;
 
-    // Method 1 (PRIMARY): BlazeFace — specifically trained on HUMAN faces
-    // Returns probability score so we can reject animal faces
+    // Draw image onto canvas for pixel analysis
+    const canvas = document.createElement('canvas');
+    canvas.width = iW;
+    canvas.height = iH;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+
+    // Method 1: BlazeFace (if available)
     try {
       const model = await _ensureFaceModel();
       if (model) {
-        aiAttempted = true;
-        const canvas = document.createElement('canvas');
-        canvas.width = iW;
-        canvas.height = iH;
-        canvas.getContext('2d').drawImage(img, 0, 0);
         const preds = await model.estimateFaces(canvas, false);
         if (preds && preds.length > 0) {
           const f = preds[0];
           const prob = f.probability ? (Array.isArray(f.probability) ? f.probability[0] : f.probability) : 0;
           console.log(`BlazeFace: probability=${(prob*100).toFixed(1)}%`);
-          // Only accept high-confidence human face detections
           if (prob > 0.85) {
             const tl = [f.topLeft[0], f.topLeft[1]];
             const br = [f.bottomRight[0], f.bottomRight[1]];
             const lm = f.landmarks ? f.landmarks.map(p => [p[0], p[1]]) : null;
             console.log('Human face confirmed via BlazeFace');
-            return { fL: tl[0], fT: tl[1], fR: br[0], fB: br[1],
-                     iW, iH, landmarks: lm };
-          } else {
-            console.log('BlazeFace detection rejected — low confidence (likely not human)');
+            return { fL: tl[0], fT: tl[1], fR: br[0], fB: br[1], iW, iH, landmarks: lm };
           }
         }
       }
     } catch(e) { console.warn('BlazeFace error:', e); }
 
-    // Method 2 (FALLBACK): Browser FaceDetector — only if BlazeFace unavailable
-    // Note: FaceDetector can't distinguish human vs animal, so only used as last resort
-    if (!aiAttempted && 'FaceDetector' in window) {
+    // Method 2: FaceDetector API + Skin-Tone Validation
+    if ('FaceDetector' in window) {
       try {
-        aiAttempted = true;
         const detector = new FaceDetector({ maxDetectedFaces: 1, fastMode: false });
         const faces = await detector.detect(img);
         if (faces.length > 0) {
           const b = faces[0].boundingBox;
-          console.log('Face detected via FaceDetector API (fallback)');
-          return { fL: b.left, fT: b.top, fR: b.left + b.width, fB: b.top + b.height,
-                   iW, iH };
+          // Validate: check skin tone in the detected face region
+          const isHuman = _validateSkinTone(ctx, b.left, b.top, b.width, b.height, iW, iH);
+          if (isHuman) {
+            console.log('Human face confirmed via FaceDetector + skin-tone check');
+            return { fL: b.left, fT: b.top, fR: b.left + b.width, fB: b.top + b.height, iW, iH };
+          } else {
+            console.log('Face detected but REJECTED — skin tone does not match human');
+            return null;
+          }
         }
       } catch(e) { console.warn('FaceDetector API error:', e); }
     }
 
-    // If AI ran but found no human face → confirmed no human
-    if (aiAttempted) {
-      console.log('AI ran but no human face detected');
-      return null;
-    }
-
-    // Method 3: HEURISTIC FALLBACK — only when AI is completely unavailable
-    console.log('Using heuristic face estimation (AI unavailable)');
+    // No detector available — heuristic fallback
+    console.log('Using heuristic face estimation (no AI available)');
     const estFaceW = iW * 0.40;
     const estFaceH = iH * 0.35;
     const estFaceL = (iW - estFaceW) / 2;
     const estFaceT = iH * 0.10;
     return {
-      fL: estFaceL,
-      fT: estFaceT,
-      fR: estFaceL + estFaceW,
-      fB: estFaceT + estFaceH,
+      fL: estFaceL, fT: estFaceT,
+      fR: estFaceL + estFaceW, fB: estFaceT + estFaceH,
       iW, iH
     };
+  }
+
+  // Check if a face region contains human skin tones
+  // Human skin (all ethnicities) has HSL hue in 0-50° or 330-360°
+  // and saturation > 10% (not grey/black like animals)
+  function _validateSkinTone(ctx, fx, fy, fw, fh, imgW, imgH) {
+    // Sample center region of detected face (60% of bbox to avoid edges)
+    const sx = Math.max(0, Math.floor(fx + fw * 0.2));
+    const sy = Math.max(0, Math.floor(fy + fh * 0.2));
+    const sw = Math.min(Math.floor(fw * 0.6), imgW - sx);
+    const sh = Math.min(Math.floor(fh * 0.6), imgH - sy);
+    if (sw < 5 || sh < 5) return true; // too small to validate
+
+    const imageData = ctx.getImageData(sx, sy, sw, sh);
+    const data = imageData.data;
+    const totalPixels = sw * sh;
+    let skinPixels = 0;
+
+    // Sample every 4th pixel for speed
+    for (let i = 0; i < data.length; i += 16) {
+      const r = data[i], g = data[i+1], b = data[i+2];
+      // Convert RGB to HSL
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      const l = (max + min) / 510; // 0-1
+      const d = max - min;
+      if (d === 0) continue; // grey pixel
+      const s = d / (l > 0.5 ? (510 - max - min) : (max + min));
+      let h;
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+      else if (max === g) h = ((b - r) / d + 2) * 60;
+      else h = ((r - g) / d + 4) * 60;
+
+      // Human skin: hue 0-50 or 330-360, saturation > 0.12, lightness 0.15-0.85
+      const isSkinHue = (h >= 0 && h <= 55) || (h >= 325 && h <= 360);
+      if (isSkinHue && s > 0.12 && l > 0.15 && l < 0.85) {
+        skinPixels++;
+      }
+    }
+
+    const sampledPixels = Math.floor(totalPixels / 4);
+    const skinRatio = skinPixels / Math.max(1, sampledPixels);
+    console.log(`Skin-tone check: ${(skinRatio*100).toFixed(1)}% skin pixels (threshold: 25%)`);
+    return skinRatio > 0.25; // At least 25% of face region should be skin-toned
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
