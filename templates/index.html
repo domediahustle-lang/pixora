@@ -1539,6 +1539,19 @@
     modal.style.pointerEvents = 'auto';
   }
 
+  function dismissNoFaceModal() {
+    const modal = document.getElementById('noFaceModal');
+    if (modal) {
+      modal.classList.remove('visible');
+      modal.style.opacity = '0';
+      modal.style.pointerEvents = 'none';
+    }
+    // Remove the invalid photo and reset
+    if (state.selectedId != null) {
+      removePhoto(state.selectedId);
+    }
+  }
+
   /* ── Theme ── */
   function setTheme(t) {
     document.documentElement.setAttribute('data-theme', t);
@@ -2874,7 +2887,7 @@
     <h3 id="noFaceTitle" style="font-size:1.4rem;font-weight:800;color:#1a1a2e;margin:0 0 8px;"></h3>
     <p id="noFaceMsg" style="font-size:.95rem;color:#666;line-height:1.5;margin:0 0 20px;"></p>
     <p style="font-size:.7rem;color:#aaa;margin:0 0 20px;">Powered by Erys Labs 🚀</p>
-    <button onclick="document.getElementById('noFaceModal').classList.remove('visible');" style="background:linear-gradient(135deg,#6c5ce7,#a855f7);color:#fff;border:none;border-radius:12px;padding:12px 32px;font-size:.95rem;font-weight:700;cursor:pointer;transition:transform .15s;">Got it, uploading a human! 😄</button>
+    <button onclick="dismissNoFaceModal()" style="background:linear-gradient(135deg,#6c5ce7,#a855f7);color:#fff;border:none;border-radius:12px;padding:12px 32px;font-size:.95rem;font-weight:700;cursor:pointer;transition:transform .15s;">Got it, uploading a human! 😄</button>
   </div>
 </div>
 <style>
