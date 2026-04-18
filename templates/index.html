@@ -1892,16 +1892,14 @@
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // PASSPORT FRAMING ENGINE
+  // PASSPORT FRAMING ENGINE — ICAO 9303 COMPLIANT
   //
   // RULES:
-  //   1. Final crop MUST include: full head + neck + upper chest/shoulders
-  //   2. Head (crown→chin) = 55% of frame height
-  //   3. Eyes at 32% from top
-  //   4. Chin at ~65% from top, 35% for body below
-  //   5. Chest = chin + head_height × 0.8
-  //   6. Chin failsafe: never below 70% of frame
-  //   7. Hands, waist, legs are auto-cropped out
+  //   1. Head (crown→chin) = 70% of frame height (ICAO 70-80% range)
+  //   2. Eyes at 35% from top
+  //   3. Neck + upper shoulders included below chin
+  //   4. Horizontal centering uses face midline (eye midpoint) when available
+  //   5. Hands, waist, legs are auto-cropped out
   //
   // INPUT HANDLING:
   //   full_body  → zoom IN to head+shoulders (crop legs/waist/hands)
@@ -1911,14 +1909,16 @@
   function _calcPassportCrop(det, frameAR) {
     const { fL, fT, fR, fB, iW, iH, landmarks } = det;
     const faceH  = fB - fT;
-    const faceCX = (fL + fR) / 2;
+    let faceCX = (fL + fR) / 2;
     const inputType = _classifyInputType(det);
     console.log(`📐 Input type: ${inputType} (face=${Math.round(faceH)}px, ratio=${(faceH/iH*100).toFixed(0)}%)`);
 
-    // ── 1. EYE LEVEL ──
+    // ── 1. EYE LEVEL & HORIZONTAL CENTER ──
     let eyeY;
     if (landmarks && landmarks.length >= 2) {
       eyeY = (landmarks[0][1] + landmarks[1][1]) / 2;
+      // Use eye midpoint for precise horizontal centering
+      faceCX = (landmarks[0][0] + landmarks[1][0]) / 2;
     } else {
       eyeY = fT + faceH * 0.38;
     }
@@ -1929,29 +1929,28 @@
     const headH  = Math.max(1, chinY - crownY);  // full head height
 
     // ── 3. CHEST TARGET ──
-    // 0.8× head below chin = neck + upper chest/shoulders
-    let chestY = chinY + headH * 0.8;
+    // 0.5× head below chin = neck + upper shoulders
+    let chestY = chinY + headH * 0.5;
 
     // ── 4. PRIMARY CROP ──
-    // Head = 55% of frame, eyes at 32% from top
-    // → chin at ~65%, body fills ~35% below
-    const HEAD_RATIO = 0.55;
-    const EYE_FROM_TOP = 0.32;
+    // ICAO 9303: Head = 70% of frame, eyes at 35% from top
+    const HEAD_RATIO = 0.70;
+    const EYE_FROM_TOP = 0.35;
 
     let cropH   = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
 
     // ── 5. CHIN POSITION FAILSAFE ──
-    // If chin below 70% of frame, expand crop to show more body
+    // If chin below 78% of frame, expand crop slightly
     let chinInFrame = (chinY - cropTop) / cropH;
-    if (chinInFrame > 0.70) {
-      cropH = (chinY - cropTop) / 0.65;
+    if (chinInFrame > 0.78) {
+      cropH = (chinY - cropTop) / 0.75;
     }
 
     // ── 6. CHEST INCLUSION ──
     let cropBottom = cropTop + cropH;
-    if (chestY > cropBottom - cropH * 0.03) {
-      const neededH = (chestY - cropTop) / 0.95;
+    if (chestY > cropBottom - cropH * 0.02) {
+      const neededH = (chestY - cropTop) / 0.97;
       if (neededH > cropH) {
         cropH = neededH;
       }
@@ -1959,21 +1958,21 @@
 
     // ── 7. HEAD MARGIN CHECK ──
     const crownPos = (crownY - cropTop) / cropH;
-    if (crownPos < 0.04) {
-      cropTop = crownY - 0.06 * cropH;
+    if (crownPos < 0.03) {
+      cropTop = crownY - 0.05 * cropH;
     }
 
     // Re-verify chest
     cropBottom = cropTop + cropH;
-    if (chestY > cropBottom - cropH * 0.02) {
-      cropH = (chestY - cropTop) / 0.96;
+    if (chestY > cropBottom - cropH * 0.01) {
+      cropH = (chestY - cropTop) / 0.98;
     }
 
-    // ── 7. FIT INTO ASPECT RATIO ──
+    // ── 8. FIT INTO ASPECT RATIO ──
     const cropW    = cropH * frameAR;
     const cropLeft = faceCX - cropW / 2;
 
-    console.log(`📐 Crop: top=${Math.round(cropTop)} h=${Math.round(cropH)} chest@${Math.round(chestY)} type=${inputType}`);
+    console.log(`📐 Crop: top=${Math.round(cropTop)} h=${Math.round(cropH)} chest@=${Math.round(chestY)} type=${inputType}`);
 
     return {
       x: cropLeft,

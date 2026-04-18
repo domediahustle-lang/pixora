@@ -412,15 +412,14 @@ def _center_subject_in_passport_frame(
     face_data: list | None = None,
 ) -> Image.Image:
     """
-    STRICT passport framing engine — ALWAYS includes head + neck + upper chest.
+    ICAO 9303 compliant passport framing engine.
 
     Rules enforced:
-      1. Head (crown→chin) = 60% of frame height (ICAO 55-65% range)
-      2. Eyes at 40% from top (60% from bottom)
-      3. Bottom crop MUST extend beyond chin to include upper chest
-      4. Chest estimated at chin + head_height × 1.3 if not detected
-      5. NEVER produce face-only crop — always show neck + chest
-      6. If input is tight face-only, zoom OUT to reveal estimated chest
+      1. Head (crown→chin) = 70% of frame height (ICAO 70-80% range)
+      2. Eyes at 35% from top
+      3. Bottom crop includes neck + upper shoulders
+      4. Horizontal centering uses face midline (eye midpoint) when available
+      5. NEVER produce face-only crop — always show neck
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
@@ -435,26 +434,33 @@ def _center_subject_in_passport_frame(
     body_cx = (x0 + x1) / 2.0
 
     # ── 2. ANATOMY EXTRACTION ──
-    # Default estimates from alpha bounding box (always correct coordinate space)
+    # Default estimates from alpha bounding box
     crown_y = y0
     chin_y  = y0 + bh * 0.40   # chin at ~40% of cutout height
     eye_y   = y0 + bh * 0.22   # eyes at ~22% of cutout height
+    face_cx = body_cx           # fallback: use body center
 
     # Override with Cloudinary face data if available
-    # Scale face_data coords to match current image dimensions
     if face_data and len(face_data) > 0:
         f = face_data[0]
         fb = f.get("bounding_box", {})
         lm = f.get("landmarks", {})
         if fb and lm:
-            f_top = fb.get("top", y0)
-            f_h   = fb.get("height", bh * 0.35)
+            f_top  = fb.get("top", y0)
+            f_left = fb.get("left", x0)
+            f_w    = fb.get("width", bw * 0.5)
+            f_h    = fb.get("height", bh * 0.35)
             crown_y = f_top - f_h * 0.18
 
             le = lm.get("left_eye", {})
             re = lm.get("right_eye", {})
             if le and re:
                 eye_y = (le.get("y", eye_y) + re.get("y", eye_y)) / 2.0
+                # Use eye midpoint for precise horizontal centering
+                face_cx = (le.get("x", face_cx) + re.get("x", face_cx)) / 2.0
+            else:
+                # Fallback to face bounding box center
+                face_cx = f_left + f_w / 2.0
 
             ch = lm.get("chin", {})
             chin_y = ch.get("y", f_top + f_h)
@@ -462,46 +468,43 @@ def _center_subject_in_passport_frame(
     head_h = max(1, chin_y - crown_y)
 
     # ── 3. CHEST TARGET ──
-    # Extend 0.8× head height below chin for neck + upper chest
-    chest_y = chin_y + head_h * 0.8
+    # Extend 0.5× head height below chin for neck + upper shoulders
+    chest_y = chin_y + head_h * 0.5
 
     # ── 4. PRIMARY CROP CALCULATION ──
-    # Head (crown→chin) = 55% of frame height
-    # Eyes at 32% from top of frame
-    # → chin lands at ~65% from top, leaving ~35% for body
-    HEAD_RATIO = 0.55
-    EYE_FROM_TOP = 0.32
+    # ICAO 9303: Head (crown→chin) = 70% of frame height
+    # Eyes at 35% from top of frame
+    HEAD_RATIO = 0.70
+    EYE_FROM_TOP = 0.35
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
 
     # ── 5. CHIN POSITION FAILSAFE ──
-    # If chin would appear below 70% of frame, expand crop to show more body
+    # If chin would appear below 78% of frame, expand crop slightly
     chin_in_frame = (chin_y - crop_top) / crop_h
-    if chin_in_frame > 0.70:
-        # Force chin to 65% from top
-        crop_h = (chin_y - crop_top) / 0.65
-        # Don't re-anchor eyes — keep the vertical position stable
+    if chin_in_frame > 0.78:
+        crop_h = (chin_y - crop_top) / 0.75
 
     # ── 6. CHEST INCLUSION ──
     crop_bottom = crop_top + crop_h
-    if chest_y > crop_bottom - crop_h * 0.03:
-        needed_h = (chest_y - crop_top) / 0.95
+    if chest_y > crop_bottom - crop_h * 0.02:
+        needed_h = (chest_y - crop_top) / 0.97
         if needed_h > crop_h:
             crop_h = needed_h
 
     # ── 7. HEAD MARGIN CHECK ──
-    # Ensure at least 5% margin above crown
+    # Ensure at least 4% margin above crown
     crown_pos = (crown_y - crop_top) / crop_h
-    if crown_pos < 0.04:
-        crop_top = crown_y - 0.06 * crop_h
+    if crown_pos < 0.03:
+        crop_top = crown_y - 0.05 * crop_h
 
     # Re-verify chest
     crop_bottom = crop_top + crop_h
-    if chest_y > crop_bottom - crop_h * 0.02:
-        crop_h = (chest_y - crop_top) / 0.96
+    if chest_y > crop_bottom - crop_h * 0.01:
+        crop_h = (chest_y - crop_top) / 0.98
 
-    # ── 7. SCALE & COMPOSITE ──
+    # ── 8. SCALE & COMPOSITE ──
     scale = frame_h / crop_h
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
@@ -509,8 +512,8 @@ def _center_subject_in_passport_frame(
     resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
-    # Horizontal: center of subject body aligns to center of frame
-    paste_x = int(frame_w / 2.0 - body_cx * scale)
+    # Horizontal: face midline (eyes center) aligns to center of frame
+    paste_x = int(frame_w / 2.0 - face_cx * scale)
     # Vertical: top of calculated crop aligns to top of frame
     paste_y = int(-crop_top * scale)
 
