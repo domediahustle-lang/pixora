@@ -695,6 +695,54 @@ def process_single_image(
     if outfit and outfit != "none":
         input_image_bytes = _apply_outfit_via_cloudinary(input_image_bytes, outfit)
 
+    # ═══════════════════════════════════════════════════════════════════
+    # PRE-CROPPED FAST PATH: Frontend already framed the image.
+    # Only do bg removal (preserving canvas), then composite onto bg color.
+    # Skip Cloudinary gen_restore/rotation/upscale — they can shift the subject.
+    # ═══════════════════════════════════════════════════════════════════
+    if pre_cropped:
+        orig_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
+        orig_w, orig_h = orig_img.size
+        print(f"[pre_cropped] input={orig_w}×{orig_h}, target={frame_w}×{frame_h}")
+
+        if REMOVE_BG_API_KEY:
+            response = requests.post(
+                "https://api.remove.bg/v1.0/removebg",
+                files={"image_file": input_image_bytes},
+                data={"size": "full"},  # MUST preserve exact canvas dimensions
+                headers={"X-Api-Key": REMOVE_BG_API_KEY},
+            )
+            if response.status_code == 200:
+                cutout = _to_rgba_cutout(Image.open(BytesIO(response.content)))
+                # Ensure cutout matches original canvas (remove.bg may still resize)
+                if cutout.size != (orig_w, orig_h):
+                    print(f"[pre_cropped] remove.bg changed size: {cutout.size} → restoring {orig_w}×{orig_h}")
+                    cutout = cutout.resize((orig_w, orig_h), Image.LANCZOS)
+                subject_rgb = cutout.convert("RGB")
+                alpha_mask = cutout.split()[3]
+            else:
+                print(f"[pre_cropped] remove.bg failed ({response.status_code}), using original")
+                subject_rgb = orig_img
+                alpha_mask = Image.new("L", orig_img.size, 255)
+        else:
+            subject_rgb = orig_img
+            alpha_mask = Image.new("L", orig_img.size, 255)
+
+        # Enhance slightly (local only — no API calls that could shift content)
+        subject_rgb = _enhance_subject(subject_rgb)
+
+        # Resize to exact target frame and composite onto bg color
+        resized_rgb = subject_rgb.resize((frame_w, frame_h), Image.LANCZOS)
+        resized_alpha = alpha_mask.resize((frame_w, frame_h), Image.LANCZOS)
+        frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
+        frame.paste(resized_rgb, (0, 0), resized_alpha)
+        print(f"[pre_cropped] DONE — output={frame_w}×{frame_h}")
+        return frame
+
+    # ═══════════════════════════════════════════════════════════════════
+    # NON-CROPPED PATH: Full pipeline with Cloudinary enhancement + ICAO framing
+    # ═══════════════════════════════════════════════════════════════════
+
     # Save original input dimensions BEFORE APIs may change them
     _orig_input = Image.open(BytesIO(input_image_bytes))
     orig_canvas_w, orig_canvas_h = _orig_input.size
@@ -702,67 +750,55 @@ def process_single_image(
 
     if not REMOVE_BG_API_KEY:
         print("REMOVE_BG_API_KEY missing. Using fallback (no background removal).")
-        # Fallback to local processing without background removal for testing
         cutout = Image.open(BytesIO(input_image_bytes)).convert("RGBA")
-        alpha_cutout = Image.new("L", cutout.size, 255) # Full opacity mask
+        alpha_cutout = Image.new("L", cutout.size, 255)
         enh_rgb = cutout.convert("RGB")
     else:
         response = requests.post(
             "https://api.remove.bg/v1.0/removebg",
             files={"image_file": input_image_bytes},
-            data={"size": "full" if pre_cropped else "auto"},
+            data={"size": "auto"},
             headers={"X-Api-Key": REMOVE_BG_API_KEY},
         )
         if response.status_code != 200:
-            print(f"remove.bg API failed ({response.status_code}). Using fallback (no background removal).")
-            # Fallback to local processing without background removal for testing
+            print(f"remove.bg API failed ({response.status_code}). Using fallback.")
             cutout = Image.open(BytesIO(input_image_bytes)).convert("RGBA")
-            alpha_cutout = Image.new("L", cutout.size, 255) # Full opacity mask
+            alpha_cutout = Image.new("L", cutout.size, 255)
             enh_rgb = cutout.convert("RGB")
         else:
             cutout = _to_rgba_cutout(Image.open(BytesIO(response.content)))
             alpha_cutout = cutout.split()[3]
 
-            # Only attempt Cloudinary if configured
             cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
             if cloud_name and os.getenv("CLOUDINARY_API_KEY"):
                 try:
-                    # Upload transparent PNG so gen_restore runs on the subject; enhanced JPEG
-                    # often comes back opaque white — we re-apply bg_rgb after using the cutout mask.
                     buffer = BytesIO()
                     cutout.save(buffer, format="PNG")
                     buffer.seek(0)
                     upload_result = cloudinary.uploader.upload(
                         buffer,
                         resource_type="image",
-                        detection="adv_face", # Requires Advanced Facial Attribute Detection add-on
+                        detection="adv_face",
                         faces=True
                     )
                     
-                    # --- Strict Validation & Rejection ---
-                    # 1. Multiple Face Detection
                     faces = upload_result.get("faces", [])
                     if len(faces) > 1:
                         raise ValueError("Multiple faces detected. Please use a single portrait.")
                     
-                    # 2. Quality & Pose Detection (if adv_face data is available)
                     face_data = upload_result.get("info", {}).get("detection", {}).get("adv_face", {}).get("data", [])
                     rotation_angle = 0
                     face_box = None
                     if face_data and len(face_data) > 0:
                         first_face = face_data[0]
                         face_box = first_face.get("bounding_box", {})
-                        # Reject blurry/low-quality
                         attributes = first_face.get("attributes", {})
                         if attributes.get("blur", {}).get("value", 0) > 0.5:
                             raise ValueError("Image is too blurry. Please upload a sharper photo.")
                         
-                        # Handle rotation (Straighten face)
-                        # HeadPose provides roll, pitch, yaw
                         head_pose = first_face.get("head_pose", {})
                         rotation_angle = head_pose.get("roll", 0)
                         
-                        # Reject extreme side profiles (>45 degrees yaw)
                         if abs(head_pose.get("yaw", 0)) > 45:
                             raise ValueError("Face is turned too much. Please use a front-facing photo.")
 
@@ -771,14 +807,12 @@ def process_single_image(
                     if not image_url:
                         raise ValueError("cloudinary_upload_failed")
 
-                    # --- Enhancement & Correction ---
                     transformations = [
                         {"effect": "gen_restore"}
                     ]
-                    if abs(rotation_angle) > 1: # Only rotate if significant tilt
+                    if abs(rotation_angle) > 1:
                         transformations.append({"angle": -rotation_angle})
                     
-                    # AI Upscale: if face region is small, apply super-resolution
                     if _needs_upscale(face_box, cutout):
                         transformations.append({"effect": "upscale"})
                         print("AI upscale applied — small face region detected.")
@@ -802,24 +836,7 @@ def process_single_image(
     if alpha_cutout.size != enh_rgb.size:
         alpha_cutout = alpha_cutout.resize(enh_rgb.size, Image.LANCZOS)
     
-    # Pass face_data for intelligent framing if Cloudinary was used
-    f_data = locals().get("face_data") # Get face_data if defined in try block
-
-    if pre_cropped:
-        # Frontend already framed the image — skip re-framing.
-        # APIs (remove.bg, Cloudinary) may have changed canvas dimensions.
-        # Restore to original pre-cropped canvas size before final resize.
-        print(f"[pre_cropped] orig_canvas={orig_canvas_w}×{orig_canvas_h}, enh_rgb={enh_rgb.size}, alpha={alpha_cutout.size}, target={frame_w}×{frame_h}")
-        if enh_rgb.size != (orig_canvas_w, orig_canvas_h):
-            print(f"[pre_cropped] RESTORING from {enh_rgb.size} → {orig_canvas_w}×{orig_canvas_h}")
-            enh_rgb = enh_rgb.resize((orig_canvas_w, orig_canvas_h), Image.LANCZOS)
-            alpha_cutout = alpha_cutout.resize((orig_canvas_w, orig_canvas_h), Image.LANCZOS)
-        # Now resize to exact frame dimensions and composite onto bg color.
-        resized_rgb = enh_rgb.resize((frame_w, frame_h), Image.LANCZOS)
-        resized_alpha = alpha_cutout.resize((frame_w, frame_h), Image.LANCZOS)
-        frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
-        frame.paste(resized_rgb, (0, 0), resized_alpha)
-        return frame
+    f_data = locals().get("face_data")
 
     return _center_subject_in_passport_frame(
         enh_rgb, alpha_cutout, frame_w, frame_h, bg_rgb, face_data=f_data
