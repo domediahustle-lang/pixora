@@ -2062,6 +2062,7 @@
   }
 
   /* Zoom cropper so the CROP BOX fills the viewport AND centers it.
+     Uses a 3-step process: zoom image → move to center crop → resize crop box.
      This is the key to auto-adjust: for a full-body photo, it zooms in
      so only head/neck/shoulders are visible — hands/legs are out of frame. */
   function zoomToCropBox() {
@@ -2071,32 +2072,52 @@
     const contData = activeCropper.getContainerData();
     if (!cropData.width || !cropData.height) return;
 
-    // Target zoom: crop box fills ~85% of container
-    const targetZoomW = (contData.width * 0.85) / cropData.width;
-    const targetZoomH = (contData.height * 0.85) / cropData.height;
+    // Step 1: Calculate zoom so the crop region fills ~90% of container
+    const targetZoomW = (contData.width * 0.90) / cropData.width;
+    const targetZoomH = (contData.height * 0.90) / cropData.height;
     const targetZoom = Math.min(targetZoomW, targetZoomH);
-    const safeZoom = Math.max(targetZoom, 0.1);
+    const safeZoom = Math.max(targetZoom, 0.15);
 
-    // Zoom to the calculated level
+    // Step 2: Apply zoom
     activeCropper.zoomTo(safeZoom);
 
-    // After zoom settles, center the image so crop box is in the middle
+    // Step 3: After zoom, move canvas so crop center is at container center
     setTimeout(() => {
-      const imgData = activeCropper.getImageData();
-      // Crop center in natural image coordinates
-      const cropCX = cropData.x + cropData.width / 2;
-      const cropCY = cropData.y + cropData.height / 2;
-      // Crop center in display coordinates (relative to image)
-      const cropDisplayCX = cropCX * safeZoom;
-      const cropDisplayCY = cropCY * safeZoom;
-      // Move image so crop center aligns with container center
-      const newLeft = (contData.width / 2) - cropDisplayCX;
-      const newTop = (contData.height / 2) - cropDisplayCY;
-      activeCropper.moveTo(newLeft, newTop);
+      const canvasData = activeCropper.getCanvasData();
+      // Crop center in display coordinates
+      const cropCX = canvasData.left + (cropData.x * safeZoom);
+      const cropCY = canvasData.top + (cropData.y * safeZoom);
+      const cropDisplayCX = cropCX + (cropData.width * safeZoom) / 2;
+      const cropDisplayCY = cropCY + (cropData.height * safeZoom) / 2;
+      // Shift canvas so crop center = container center
+      const offsetX = (contData.width / 2) - cropDisplayCX;
+      const offsetY = (contData.height / 2) - cropDisplayCY;
+      activeCropper.moveTo(canvasData.left + offsetX, canvasData.top + offsetY);
 
-      $('zoomSlider').value = safeZoom;
-      $('zoomVal').textContent = Math.round(safeZoom * 100) + '%';
-    }, 60);
+      // Step 4: Expand crop box to fill container display area
+      setTimeout(() => {
+        const cropBoxAR = cropData.width / cropData.height;
+        const contAR = contData.width / contData.height;
+        let cbW, cbH;
+        if (cropBoxAR > contAR) {
+          cbW = contData.width * 0.88;
+          cbH = cbW / cropBoxAR;
+        } else {
+          cbH = contData.height * 0.88;
+          cbW = cbH * cropBoxAR;
+        }
+        activeCropper.setCropBoxData({
+          left: (contData.width - cbW) / 2,
+          top: (contData.height - cbH) / 2,
+          width: cbW,
+          height: cbH
+        });
+
+        $('zoomSlider').value = safeZoom;
+        $('zoomVal').textContent = Math.round(safeZoom * 100) + '%';
+        syncCropPreview();
+      }, 80);
+    }, 80);
   }
 
   /* Default crop: cover the full image proportionally in the frame aspect ratio.
@@ -2146,24 +2167,19 @@
         setTimeout(syncCropPreview, 80);
       } else {
         const inputType = _classifyInputType(det);
-        // Descriptive messages explaining what was auto-cropped
         const typeLabel = inputType === 'full_body'
           ? '🧍 Full body detected → Auto-cropped to head & shoulders'
           : inputType === 'close_up'
           ? '📸 Close-up detected → Expanded to show neck & shoulders'
           : '👤 Portrait detected → Passport framing applied';
         const cropData = _calcPassportCrop(det, state.frameW / state.frameH);
-        // First set the crop data
+        // Set the crop region (head+neck+shoulders)
         activeCropper.setData(cropData);
-        // Then zoom INTO the crop box so only head/neck/shoulders fill the view
-        // (hands, waist, legs are pushed out of the viewport)
+        // Wait for setData to settle, then zoom into the crop region
         setTimeout(() => {
-          zoomToCropBox();
-          setTimeout(() => {
-            _updateCropperBgColor();
-            syncCropPreview();
-          }, 100);
-        }, 120);
+          _updateCropperBgColor();
+          zoomToCropBox();  // handles zoom + center + crop box resize + preview sync
+        }, 200);
         if (!silent) showToast(`✅ ${typeLabel}`, 'success');
       }
     } catch(e) {
