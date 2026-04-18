@@ -674,7 +674,7 @@ def _needs_upscale(face_box: dict | None, img: Image.Image) -> bool:
 
 def process_single_image(
     input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int,
-    outfit: str = "none",
+    outfit: str = "none", pre_cropped: bool = False,
 ):
     # ── Pre-check: reject strongly side-facing before spending API credits ──
     if _HAS_CV2 and _HAS_NUMPY:
@@ -798,6 +798,24 @@ def process_single_image(
     
     # Pass face_data for intelligent framing if Cloudinary was used
     f_data = locals().get("face_data") # Get face_data if defined in try block
+
+    if pre_cropped:
+        # Frontend already framed the image — skip re-framing.
+        # Just composite the subject onto the bg color canvas at target size.
+        # Resize subject to fit frame while preserving aspect ratio.
+        subj_w, subj_h = enh_rgb.size
+        scale = min(frame_w / subj_w, frame_h / subj_h)
+        new_w = max(1, int(subj_w * scale))
+        new_h = max(1, int(subj_h * scale))
+        resized_rgb = enh_rgb.resize((new_w, new_h), Image.LANCZOS)
+        resized_alpha = alpha_cutout.resize((new_w, new_h), Image.LANCZOS)
+        # Center on canvas
+        paste_x = (frame_w - new_w) // 2
+        paste_y = (frame_h - new_h) // 2
+        frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
+        frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
+        return frame
+
     return _center_subject_in_passport_frame(
         enh_rgb, alpha_cutout, frame_w, frame_h, bg_rgb, face_data=f_data
     )
@@ -888,13 +906,15 @@ def process():
     if not images_data:
         return "No image uploaded", 400
 
+    pre_cropped = request.form.get("pre_cropped", "0") == "1"
+
     total_copies = sum(c for _, c in images_data)
     passport_images = []
     for idx, (img_bytes, copies) in enumerate(images_data):
         try:
             img = process_single_image(
                 img_bytes, bg_rgb, passport_width, passport_height,
-                outfit=outfit
+                outfit=outfit, pre_cropped=pre_cropped
             )
             img = ImageOps.expand(img, border=border, fill="black")
             passport_images.append((img, copies))

@@ -2566,6 +2566,7 @@
     fd.append('bg_b', state.bgB);
     fd.append('outfit', state.outfit || 'none');
     fd.append('paper_size', state.paperSize);
+    fd.append('pre_cropped', state.croppedBlob ? '1' : '0');
 
     try {
       const resp = await fetch('/process', { method: 'POST', body: fd, credentials: 'same-origin' });
