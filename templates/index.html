@@ -2082,13 +2082,13 @@
     const headH  = Math.max(1, chinY - crownY);  // full head height
 
     // ── 3. CHEST TARGET ──
-    // 0.4× head below chin = neck + upper shoulders
-    let chestY = chinY + headH * 0.40;
+    // 0.3× head below chin = neck + collar only
+    let chestY = chinY + headH * 0.30;
 
     // ── 4. PRIMARY CROP ──
-    // ICAO 9303: Head = 60% of frame, eyes at 40% from top
-    const HEAD_RATIO = 0.60;
-    const EYE_FROM_TOP = 0.40;
+    // ICAO 9303: Head = 65% of frame, eyes at 38% from top
+    const HEAD_RATIO = 0.65;
+    const EYE_FROM_TOP = 0.38;
 
     let cropH   = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
