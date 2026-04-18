@@ -2077,18 +2077,18 @@
     }
 
     // ── 2. HEAD ANATOMY ──
-    const crownY = fT - faceH * 0.20;  // hair/crown above detector box
+    const crownY = fT - faceH * 0.25;  // generous crown estimate for hair
     const chinY  = fB;                   // chin = bottom of detector box
     const headH  = Math.max(1, chinY - crownY);  // full head height
 
     // ── 3. CHEST TARGET ──
-    // 0.5× head below chin = neck + upper shoulders
-    let chestY = chinY + headH * 0.5;
+    // 0.4× head below chin = neck + upper shoulders
+    let chestY = chinY + headH * 0.40;
 
     // ── 4. PRIMARY CROP ──
-    // ICAO 9303: Head = 70% of frame, eyes at 35% from top
-    const HEAD_RATIO = 0.70;
-    const EYE_FROM_TOP = 0.35;
+    // ICAO 9303: Head = 60% of frame, eyes at 40% from top
+    const HEAD_RATIO = 0.60;
+    const EYE_FROM_TOP = 0.40;
 
     let cropH   = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
@@ -2111,8 +2111,8 @@
 
     // ── 7. HEAD MARGIN CHECK ──
     const crownPos = (crownY - cropTop) / cropH;
-    if (crownPos < 0.03) {
-      cropTop = crownY - 0.05 * cropH;
+    if (crownPos < 0.08) {
+      cropTop = crownY - 0.10 * cropH;
     }
 
     // Re-verify chest
