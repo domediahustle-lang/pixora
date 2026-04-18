@@ -2083,13 +2083,10 @@
     const contData = activeCropper.getContainerData();
     if (!cropData.width || !cropData.height) return;
 
-    // Step 1: Calculate zoom so crop fills ~85% of container
-    // Use HEIGHT-based zoom (height is always face-driven).
-    // Using Math.min(zoomW, zoomH) over-shrinks for wide/square formats.
-    const zoomH = (contData.height * 0.85) / cropData.height;
+    // Step 1: Calculate zoom so crop fits within ~85% of container
     const zoomW = (contData.width * 0.85) / cropData.width;
-    // Use height-based zoom, but cap if crop would overflow container width
-    const idealZoom = Math.min(zoomH, zoomW * 1.2);
+    const zoomH = (contData.height * 0.85) / cropData.height;
+    const idealZoom = Math.min(zoomW, zoomH);
     const safeZoom = Math.max(Math.min(idealZoom, 3), 0.1);
 
     // Step 2: Apply zoom
