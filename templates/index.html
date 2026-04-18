@@ -1505,6 +1505,29 @@
     setTimeout(() => t.classList.remove('show'), 3500);
   }
 
+  /* ── Funny No-Face Popup ── */
+  const NO_FACE_MESSAGES = [
+    { emoji: '🐃', title: 'Moo-ve Over!', msg: 'This passport booth is for humans only. Your buffalo needs a different kind of ID!' },
+    { emoji: '🐾', title: 'Paws Off!', msg: 'Your furry friend is adorable, but they\'ll need a pet passport for travel!' },
+    { emoji: '🤖', title: 'Human Not Found!', msg: 'Are you a robot? Or just really good at hiding? We need a human face here.' },
+    { emoji: '🐵', title: 'Monkey Business!', msg: 'Nice try! Even monkeys need a different kind of ID to travel.' },
+    { emoji: '🦁', title: 'Wild Photo!', msg: 'That\'s a great nature shot, but we\'re looking for a human face here.' },
+    { emoji: '🌿', title: 'Beautiful Scenery!', msg: 'Lovely landscape! But last time we checked, mountains don\'t need passports.' },
+    { emoji: '🐶', title: 'Woof!', msg: 'Your dog is the goodest boy, but they can\'t travel on a human passport... yet.' },
+    { emoji: '😺', title: 'Cat-astrophe!', msg: 'Your cat is plotting world domination, but still needs a human for this passport.' },
+    { emoji: '🦔', title: 'Dodo Alert!', msg: 'We detected approximately zero human faces. Please upload a photo of yourself!' },
+    { emoji: '👽', title: 'ET Phone Home!', msg: 'If you\'re from another planet, we\'re flattered! But we only do human passports.' },
+  ];
+
+  function _showNoFacePopup() {
+    const pick = NO_FACE_MESSAGES[Math.floor(Math.random() * NO_FACE_MESSAGES.length)];
+    const modal = $('noFaceModal');
+    $('noFaceEmoji').textContent = pick.emoji;
+    $('noFaceTitle').textContent = pick.title;
+    $('noFaceMsg').textContent = pick.msg;
+    modal.classList.add('visible');
+  }
+
   /* ── Theme ── */
   function setTheme(t) {
     document.documentElement.setAttribute('data-theme', t);
@@ -1813,10 +1836,12 @@
     await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = imgSrc; });
     const iW = img.naturalWidth;
     const iH = img.naturalHeight;
+    let aiAttempted = false;
 
     // Method 1: Browser native FaceDetector (Chrome desktop)
     if ('FaceDetector' in window) {
       try {
+        aiAttempted = true;
         const detector = new FaceDetector({ maxDetectedFaces: 1, fastMode: false });
         const faces = await detector.detect(img);
         if (faces.length > 0) {
@@ -1832,6 +1857,7 @@
     try {
       const model = await _ensureFaceModel();
       if (model) {
+        aiAttempted = true;
         const canvas = document.createElement('canvas');
         canvas.width = iW;
         canvas.height = iH;
@@ -1849,14 +1875,18 @@
       }
     } catch(e) { console.warn('BlazeFace error:', e); }
 
-    // Method 3: HEURISTIC FALLBACK — estimate face from image proportions
-    // For typical portrait/selfie photos, the face is centered horizontally
-    // and sits in the upper portion of the image.
+    // If AI ran but found no face → confirmed no human face
+    if (aiAttempted) {
+      console.log('AI ran but no human face detected');
+      return null;
+    }
+
+    // Method 3: HEURISTIC FALLBACK — only when AI is completely unavailable
     console.log('Using heuristic face estimation (AI unavailable)');
-    const estFaceW = iW * 0.40;   // face is ~40% of image width
-    const estFaceH = iH * 0.35;   // face is ~35% of image height
-    const estFaceL = (iW - estFaceW) / 2;  // centered horizontally
-    const estFaceT = iH * 0.10;            // starts at 10% from top
+    const estFaceW = iW * 0.40;
+    const estFaceH = iH * 0.35;
+    const estFaceL = (iW - estFaceW) / 2;
+    const estFaceT = iH * 0.10;
     return {
       fL: estFaceL,
       fT: estFaceT,
@@ -2148,7 +2178,8 @@
     try {
       const det = await _detectFace(photo.url);
       if (!det) {
-        if (!silent) showToast('⚠️ No face detected — showing full image.', 'info');
+        // No human face — show funny popup
+        _showNoFacePopup();
         zoomToFitImage();
         _setFullImageCrop();
         setTimeout(syncCropPreview, 80);
@@ -2754,6 +2785,22 @@
     })
     .catch(() => {});
 </script>
+
+<!-- No-Face Funny Popup Modal -->
+<div id="noFaceModal" style="display:flex;align-items:center;justify-content:center;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .3s ease;">
+  <div style="background:#fff;border-radius:20px;padding:40px 36px 32px;max-width:400px;width:90%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3);transform:scale(.9);transition:transform .3s ease;">
+    <div id="noFaceEmoji" style="font-size:4rem;margin-bottom:12px;"></div>
+    <h3 id="noFaceTitle" style="font-size:1.4rem;font-weight:800;color:#1a1a2e;margin:0 0 8px;"></h3>
+    <p id="noFaceMsg" style="font-size:.95rem;color:#666;line-height:1.5;margin:0 0 20px;"></p>
+    <p style="font-size:.7rem;color:#aaa;margin:0 0 20px;">Powered by Erys Labs 🚀</p>
+    <button onclick="document.getElementById('noFaceModal').classList.remove('visible');" style="background:linear-gradient(135deg,#6c5ce7,#a855f7);color:#fff;border:none;border-radius:12px;padding:12px 32px;font-size:.95rem;font-weight:700;cursor:pointer;transition:transform .15s;">Got it, uploading a human! 😄</button>
+  </div>
+</div>
+<style>
+  #noFaceModal.visible { opacity:1; pointer-events:auto; }
+  #noFaceModal.visible > div { transform:scale(1); }
+  #noFaceModal button:hover { transform:scale(1.05); }
+</style>
 
 </body>
 </html>
