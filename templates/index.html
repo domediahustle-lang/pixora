@@ -1825,7 +1825,6 @@
   async function _ensureFaceModel() {
     if (_faceModel) return _faceModel;
     if (_faceModelLoading) {
-      // wait until loaded
       await new Promise(res => {
         const t = setInterval(() => { if (!_faceModelLoading) { clearInterval(t); res(); } }, 150);
       });
@@ -1833,14 +1832,16 @@
     }
     _faceModelLoading = true;
     try {
-      if (typeof tf === 'undefined') {
-        await _loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js');
-      }
-      if (typeof blazeface === 'undefined') {
-        await _loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.js');
+      // Scripts loaded via <head> tags — just initialize
+      if (typeof tf === 'undefined' || typeof blazeface === 'undefined') {
+        console.warn('TF.js or BlazeFace not loaded from head scripts');
+        _faceModel = null;
+        _faceModelLoading = false;
+        return null;
       }
       await tf.ready();
       _faceModel = await blazeface.load();
+      console.log('BlazeFace model loaded successfully');
     } catch(e) {
       console.warn('BlazeFace load error:', e);
       _faceModel = null;
