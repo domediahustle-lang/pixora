@@ -1870,6 +1870,18 @@
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
+  // INPUT TYPE CLASSIFIER
+  // Detects: full_body, half_body, close_up based on face:image ratio
+  // ═══════════════════════════════════════════════════════════════════════════
+  function _classifyInputType(det) {
+    const faceH = det.fB - det.fT;
+    const ratio = faceH / det.iH;
+    if (ratio > 0.40) return 'close_up';
+    if (ratio > 0.15) return 'half_body';
+    return 'full_body';
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
   // PASSPORT FRAMING ENGINE — STRICT CHEST-INCLUSION ALGORITHM
   //
   // MANDATORY RULES:
@@ -1880,11 +1892,18 @@
   //   5. Chest = chin + head_height × 1.3 (failsafe estimate)
   //   6. NEVER produce face-only crops — zoom OUT if needed
   //   7. If input is full-body, zoom IN to chest level
+  //
+  // INPUT HANDLING:
+  //   full_body  → zoom IN aggressively (crop legs/waist, keep head+chest)
+  //   half_body  → standard crop (already at about right level)
+  //   close_up   → zoom OUT (expand to show estimated chest below)
   // ═══════════════════════════════════════════════════════════════════════════
   function _calcPassportCrop(det, frameAR) {
     const { fL, fT, fR, fB, iW, iH, landmarks } = det;
     const faceH  = fB - fT;
     const faceCX = (fL + fR) / 2;
+    const inputType = _classifyInputType(det);
+    console.log(`📐 Input type: ${inputType} (face=${Math.round(faceH)}px, ratio=${(faceH/iH*100).toFixed(0)}%)`);
 
     // ── 1. EYE LEVEL ──
     let eyeY;
@@ -1900,14 +1919,20 @@
     const headH  = Math.max(1, chinY - crownY);  // full head height
 
     // ── 3. MANDATORY CHEST ESTIMATION ──
-    // chest_y = chin + head_height × 1.3 (midpoint of 1.2-1.5 range)
-    // This ALWAYS extends beyond chin to include neck + upper chest
-    let chestY = chinY + headH * 1.3;
+    // Adjust chest depth based on input type:
+    //   full_body  → use 1.4× (more body visible, more precise)
+    //   half_body  → use 1.3× (standard)
+    //   close_up   → use 1.3× but may extend beyond image (bg fill)
+    const chestMultiplier = inputType === 'full_body' ? 1.4 : 1.3;
+    let chestY = chinY + headH * chestMultiplier;
 
-    // If the image extends further below (body visible), use that
-    // but never LESS than our minimum chest estimate
-    const visibleBottom = iH;
-    chestY = Math.max(chestY, Math.min(visibleBottom, chinY + headH * 1.5));
+    // For full-body images, actual body is visible — use image content
+    // For close-up, chest estimation extends beyond image (bg color fills)
+    if (inputType === 'full_body' || inputType === 'half_body') {
+      // Cap chest at actual image boundary but ensure minimum
+      chestY = Math.max(chestY, Math.min(iH, chinY + headH * 1.5));
+    }
+    // For close_up: allow chestY to extend beyond iH — background will fill
 
     // ── 4. PRIMARY CROP ──
     // Head = 60% of frame height (midpoint of ICAO 55-65% standard)
@@ -1948,6 +1973,8 @@
     // ── 7. FIT INTO ASPECT RATIO ──
     const cropW    = cropH * frameAR;
     const cropLeft = faceCX - cropW / 2;
+
+    console.log(`📐 Crop: top=${Math.round(cropTop)} h=${Math.round(cropH)} chest@${Math.round(chestY)} type=${inputType}`);
 
     return {
       x: cropLeft,
@@ -2081,6 +2108,10 @@
         _setFullImageCrop();
         setTimeout(syncCropPreview, 80);
       } else {
+        const inputType = _classifyInputType(det);
+        const typeLabel = inputType === 'full_body' ? 'Full body → zoomed to chest'
+                        : inputType === 'close_up' ? 'Close-up → expanded framing'
+                        : 'Portrait detected';
         const cropData = _calcPassportCrop(det, state.frameW / state.frameH);
         zoomToFitImage();
         setTimeout(() => {
@@ -2093,7 +2124,7 @@
             syncCropPreview();
           }, 80);
         }, 100);
-        if (!silent) showToast('✅ Passport framing applied.', 'success');
+        if (!silent) showToast(`✅ ${typeLabel} — passport framing applied.`, 'success');
       }
     } catch(e) {
       console.error('Auto-adjust:', e);

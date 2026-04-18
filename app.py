@@ -585,6 +585,96 @@ def _apply_outfit_via_cloudinary(image_bytes: bytes, outfit_type: str) -> bytes:
         return image_bytes
 
 
+# ---------------------------------------------------------------------------
+# Input Classification & Smart Pre-crop
+# ---------------------------------------------------------------------------
+
+def _classify_input_type(img: Image.Image, face_box: dict | None) -> str:
+    """
+    Classify input as: 'full_body', 'half_body', 'close_up', or 'unknown'.
+    Based on face-to-image height ratio:
+      - close_up:  face > 40% of image height
+      - half_body: face = 15-40% of image height
+      - full_body: face < 15% of image height
+    """
+    if not face_box:
+        return "unknown"
+    img_h = img.height
+    face_h = face_box.get("height", 0)
+    if face_h <= 0 or img_h <= 0:
+        return "unknown"
+    ratio = face_h / img_h
+    if ratio > 0.40:
+        return "close_up"
+    elif ratio > 0.15:
+        return "half_body"
+    else:
+        return "full_body"
+
+
+def _smart_precrop(img_bytes: bytes, face_box: dict, input_type: str) -> bytes:
+    """
+    Pre-crop full-body or half-body images to upper body (head + chest region)
+    BEFORE background removal. This preserves image quality by avoiding
+    extreme upscaling of a small face region.
+    
+    Returns: cropped image bytes (PNG format)
+    """
+    if input_type not in ("full_body", "half_body"):
+        return img_bytes
+
+    img = Image.open(BytesIO(img_bytes)).convert("RGB")
+    iW, iH = img.size
+
+    f_top = face_box.get("top", 0)
+    f_left = face_box.get("left", 0)
+    f_w = face_box.get("width", iW * 0.3)
+    f_h = face_box.get("height", iH * 0.2)
+
+    face_cx = f_left + f_w / 2
+    crown_y = max(0, f_top - f_h * 0.35)  # above head with margin
+    chin_y = f_top + f_h
+
+    # Target bottom: chin + 1.5× face height for chest
+    target_bottom = min(iH, chin_y + f_h * 1.6)
+
+    # Target width: ~2.5× face width centered on face, for shoulders
+    target_w = f_w * 2.8
+    target_left = max(0, face_cx - target_w / 2)
+    target_right = min(iW, face_cx + target_w / 2)
+
+    # Crop
+    crop_box = (
+        int(target_left),
+        int(crown_y),
+        int(target_right),
+        int(target_bottom),
+    )
+    cropped = img.crop(crop_box)
+
+    # Ensure minimum resolution (upscale if needed)
+    if cropped.width < 600:
+        scale = 600 / cropped.width
+        cropped = cropped.resize(
+            (int(cropped.width * scale), int(cropped.height * scale)),
+            Image.LANCZOS,
+        )
+
+    buf = BytesIO()
+    cropped.save(buf, format="PNG")
+    buf.seek(0)
+    print(f"Pre-crop: {input_type} {iW}×{iH} → {cropped.width}×{cropped.height}")
+    return buf.getvalue()
+
+
+def _needs_upscale(face_box: dict | None, img: Image.Image) -> bool:
+    """Check if the face region is too small and needs AI upscaling."""
+    if not face_box:
+        return img.width < 400 or img.height < 400
+    face_h = face_box.get("height", 0)
+    return face_h < 250  # Face smaller than 250px needs upscale
+
+
 def process_single_image(
     input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int,
     outfit: str = "none",
@@ -655,8 +745,10 @@ def process_single_image(
                     # 2. Quality & Pose Detection (if adv_face data is available)
                     face_data = upload_result.get("info", {}).get("detection", {}).get("adv_face", {}).get("data", [])
                     rotation_angle = 0
+                    face_box = None
                     if face_data and len(face_data) > 0:
                         first_face = face_data[0]
+                        face_box = first_face.get("bounding_box", {})
                         # Reject blurry/low-quality
                         attributes = first_face.get("attributes", {})
                         if attributes.get("blur", {}).get("value", 0) > 0.5:
@@ -677,18 +769,22 @@ def process_single_image(
                         raise ValueError("cloudinary_upload_failed")
 
                     # --- Enhancement & Correction ---
-                    # We apply the rotation angle to straighten the face automatically
                     transformations = [
                         {"effect": "gen_restore"}
                     ]
                     if abs(rotation_angle) > 1: # Only rotate if significant tilt
                         transformations.append({"angle": -rotation_angle})
                     
+                    # AI Upscale: if face region is small, apply super-resolution
+                    if _needs_upscale(face_box, cutout):
+                        transformations.append({"effect": "upscale"})
+                        print("AI upscale applied — small face region detected.")
+                    
                     enhanced_url = cloudinary.utils.cloudinary_url(
                         public_id,
                         transformation=transformations + [
-                            {"quality": "auto"},
-                            {"fetch_format": "auto"}
+                            {"quality": "auto:best"},
+                            {"fetch_format": "png"}
                         ],
                     )[0]
                     enhanced_img_data = requests.get(enhanced_url).content
