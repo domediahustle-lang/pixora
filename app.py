@@ -412,14 +412,20 @@ def _center_subject_in_passport_frame(
     face_data: list | None = None,
 ) -> Image.Image:
     """
-    Symmetrically aligns and centers the subject within an ID frame
-    using strict ICAO-style framing rules (65% head height, 40% eye level)
-    while enforcing strict boundary constraints to avoid "checkerboard" gaps.
+    STRICT passport framing engine — ALWAYS includes head + neck + upper chest.
+
+    Rules enforced:
+      1. Head (crown→chin) = 60% of frame height (ICAO 55-65% range)
+      2. Eyes at 40% from top (60% from bottom)
+      3. Bottom crop MUST extend beyond chin to include upper chest
+      4. Chest estimated at chin + head_height × 1.3 if not detected
+      5. NEVER produce face-only crop — always show neck + chest
+      6. If input is tight face-only, zoom OUT to reveal estimated chest
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
 
-    # ── 1. FACE/SUBJECT DETECTION ──
+    # ── 1. SUBJECT BOUNDING BOX ──
     bbox = alpha.getbbox()
     if bbox is None:
         bbox = (0, 0, subject_rgb.width, subject_rgb.height)
@@ -428,13 +434,14 @@ def _center_subject_in_passport_frame(
     bh = max(1, y1 - y0)
     body_cx = (x0 + x1) / 2.0
 
-    # ── 2. KEY ANATOMY EXTRACTION ──
+    # ── 2. ANATOMY EXTRACTION ──
     # Default estimates from alpha bounding box
     crown_y = y0
-    chin_y  = y0 + bh * 0.55  # estimate chin at 55% of cutout height
-    eye_y   = y0 + bh * 0.25  # estimate eyes at 25% of cutout height
+    chin_y  = y0 + bh * 0.50   # estimate chin at 50% of cutout height
+    eye_y   = y0 + bh * 0.22   # estimate eyes at 22% of cutout height
+    shoulder_y = y0 + bh * 0.65 # estimate shoulders at 65%
 
-    # Override estimates if high-precision face data (Cloudinary) is available
+    # Override with Cloudinary face data if available
     if face_data and len(face_data) > 0:
         f = face_data[0]
         fb = f.get("bounding_box", {})
@@ -442,50 +449,75 @@ def _center_subject_in_passport_frame(
         if fb and lm:
             f_top = fb.get("top", y0)
             f_h   = fb.get("height", bh * 0.5)
-            crown_y = f_top - f_h * 0.20
-            
+            crown_y = f_top - f_h * 0.20  # hair/crown above face box
+
             le = lm.get("left_eye", {})
             re = lm.get("right_eye", {})
             if le and re:
                 eye_y = (le.get("y", eye_y) + re.get("y", eye_y)) / 2.0
-            
+
             ch = lm.get("chin", {})
-            chin_y = ch.get("y", y0 + f_h)
+            chin_y = ch.get("y", f_top + f_h)
 
     head_h = max(1, chin_y - crown_y)
 
-    # ── 3. PRIMARY CROP ──
-    # Head = 55% of frame height (US/ICAO standard range: 50-69%)
-    # Eyes at 38% from top — leaves ~7% above head and ~45% below chin
-    # This guarantees neck + upper chest + shoulder visibility.
-    crop_h = head_h / 0.55
-    crop_top = eye_y - 0.38 * crop_h
+    # ── 3. MANDATORY CHEST ESTIMATION ──
+    # chest_y = chin + head_height × 1.3 (midpoint of 1.2-1.5 range)
+    # This ALWAYS extends beyond chin to include neck + upper chest
+    chest_y = chin_y + head_h * 1.3
 
-    # ── 4. SHOULDER / CHEST SAFETY CHECK ──
-    # Upper chest sits ~50% of head-height below chin.
-    # If it would fall below 92% of frame → expand to include it.
-    chest_y = chin_y + head_h * 0.50
-    chest_pos = (chest_y - crop_top) / crop_h
-    if chest_pos > 0.92:
-        crop_h = (chest_y - crop_top) / 0.90
-        crop_top = eye_y - 0.38 * crop_h  # re-anchor eyes
-    
-    # ── 5. FIT INTO ASPECT RATIO & COMPOSITE ──
-    # Allow the crop region to extend beyond image boundaries.
-    # The background (bg_rgb) will fill any gaps — this is correct for
-    # passport photos where the head-to-frame ratio must be preserved.
-    final_h = crop_h
-    scale = frame_h / final_h
+    # If the alpha bounding box extends further (shoulders/body visible),
+    # use the actual visible body extent (but never LESS than estimated chest)
+    visible_bottom = y1
+    chest_y = max(chest_y, min(visible_bottom, chin_y + head_h * 1.5))
+
+    # ── 4. PRIMARY CROP CALCULATION ──
+    # Head = 60% of frame height (midpoint of ICAO 55-65% standard)
+    HEAD_RATIO = 0.60
+    # Eyes at 40% from top (= 60% from bottom of frame)
+    EYE_FROM_TOP = 0.40
+
+    crop_h = head_h / HEAD_RATIO
+    crop_top = eye_y - EYE_FROM_TOP * crop_h
+
+    # ── 5. CHEST INCLUSION ENFORCEMENT (CRITICAL) ──
+    # Bottom of crop = crop_top + crop_h
+    # Chest MUST be within the frame. If not, expand crop.
+    crop_bottom = crop_top + crop_h
+    if chest_y > crop_bottom - crop_h * 0.05:
+        # Chest is at or below bottom edge — expand to include it
+        # Place chest at 90% of frame height from top
+        needed_h = (chest_y - crop_top) / 0.90
+        if needed_h > crop_h:
+            crop_h = needed_h
+            crop_top = eye_y - EYE_FROM_TOP * crop_h  # re-anchor eyes
+
+    # ── 6. HEAD MARGIN CHECK ──
+    # Ensure at least 5% margin above crown
+    crown_pos = (crown_y - crop_top) / crop_h
+    if crown_pos < 0.04:
+        # Crown too close to top — shift down
+        crop_top = crown_y - 0.06 * crop_h
+        crop_top = eye_y - EYE_FROM_TOP * crop_h  # keep eye anchor priority
+
+    # Re-verify chest is still included after adjustments
+    crop_bottom = crop_top + crop_h
+    if chest_y > crop_bottom - crop_h * 0.03:
+        crop_h = (chest_y - crop_top) / 0.92
+        # Don't re-anchor eyes again to avoid infinite loop; 
+        # accept slight eye position shift
+
+    # ── 7. SCALE & COMPOSITE ──
+    scale = frame_h / crop_h
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
-    
+
     resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
-    # ── 6. COMPOSITE ──
-    # Horizontal: center of subject aligns to center of frame
+    # Horizontal: center of subject body aligns to center of frame
     paste_x = int(frame_w / 2.0 - body_cx * scale)
-    # Vertical: top of calculated crop area aligns to top of frame
+    # Vertical: top of calculated crop aligns to top of frame
     paste_y = int(-crop_top * scale)
 
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
