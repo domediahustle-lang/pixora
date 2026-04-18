@@ -2354,38 +2354,54 @@
     const photo = getSelectedPhoto();
     const url = state.croppedUrl || (photo ? photo.url : null);
 
-    // We show a 2-column x 3-row A4 grid (6 cells)
     ['printPreview', 'printPreviewMini'].forEach(id => {
       const el = $(id);
       if (!el) return;
       el.innerHTML = '';
       if (!url) return;
 
-      // Total cells to show (max 6 for preview, capped by copies)
       const totalCells = Math.min(state.copies, 6);
-      const cols = 2;
-      const rows = Math.ceil(totalCells / cols); // up to 3 rows
+
+      // Adaptive columns: 1 copy → 1 col centered, 2-3 → 2 cols, 4+ → 2 cols
+      const cols = totalCells === 1 ? 1 : 2;
+      const rows = Math.ceil(totalCells / cols);
 
       for (let r = 0; r < rows; r++) {
         const row = document.createElement('div');
         row.className = 'print-preview-row';
+        // Center single photo row
+        if (cols === 1) {
+          row.style.justifyContent = 'center';
+          row.style.flex = '0 0 auto';
+        }
         for (let c = 0; c < cols; c++) {
           const idx = r * cols + c;
           if (idx < totalCells) {
             const cell = document.createElement('div');
             cell.className = 'print-cell';
+            // For single column, limit width so it doesn't stretch full
+            if (cols === 1) {
+              cell.style.flex = '0 0 45%';
+            }
             const img = document.createElement('img');
             img.src = url; img.alt = 'Passport photo';
             cell.appendChild(img);
             row.appendChild(cell);
           } else {
-            // Empty filler cell to keep grid aligned
             const empty = document.createElement('div');
             empty.className = 'print-cell-empty';
             row.appendChild(empty);
           }
         }
         el.appendChild(row);
+      }
+
+      // Show total copies label under preview
+      if (state.copies > 6) {
+        const label = document.createElement('div');
+        label.style.cssText = 'text-align:center;font-size:.68rem;color:var(--muted);margin-top:4px;';
+        label.textContent = `Showing 6 of ${state.copies} copies`;
+        el.appendChild(label);
       }
     });
   }
