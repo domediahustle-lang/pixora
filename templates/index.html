@@ -6,13 +6,16 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
   <meta http-equiv="Pragma" content="no-cache"/>
   <meta http-equiv="Expires" content="0"/>
-  <!-- APP VERSION: 2026-04-18-v7 -->
-  <title>ProPhoto — Professional Passport Photos</title>
-  <meta name="description" content="Generate professional passport photos instantly. Remove background, crop, and download print-ready sheets in seconds."/>
-  <link rel="icon" href="{{ url_for('static', filename='logo.png') }}" type="image/png">
+  <!-- APP VERSION: 2026-04-19-erys -->
+  <title>Erys Labs | AI-First Passport Photos</title>
+  <meta name="description" content="Erys Labs — AI-first product lab. Generate professional passport photos instantly with AI-powered background removal and smart cropping."/>
+  <meta name="og:title" content="Erys Labs | AI-First Passport Photos"/>
+  <meta name="og:description" content="Build AI products. Ship in weeks. Execution beats slides."/>
+  <meta name="og:image" content="https://www.eryslabs.com/eryslabslogo.jpeg"/>
+  <link rel="icon" href="https://www.eryslabs.com/favicon.ico" type="image/x-icon">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet"/>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js"></script>
@@ -20,17 +23,17 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
-      --bg: #F5F5F7;
-      --bg2: #EBEBEB;
+      --bg: #F7F7F7;
+      --bg2: #ECECEC;
       --card: #FFFFFF;
-      --border: #E2E2E7;
-      --text: #1A1A2E;
-      --text2: #4A4A6A;
-      --muted: #8A8AA0;
-      --primary: #4F46E5;
-      --primary-dark: #4338CA;
-      --primary-light: #EEF2FF;
-      --primary-mid: #C7D2FE;
+      --border: #E7E7E7;
+      --text: #141414;
+      --text2: #4A4A5A;
+      --muted: #8A8A9A;
+      --primary: #FD5836;
+      --primary-dark: #E04A2D;
+      --primary-light: #F8E7E4;
+      --primary-mid: #F9BFB3;
       --success: #10B981;
       --success-bg: #D1FAE5;
       --danger: #EF4444;
@@ -39,35 +42,35 @@
       --shadow-sm: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
       --shadow: 0 4px 16px rgba(0,0,0,.07), 0 1px 4px rgba(0,0,0,.04);
       --shadow-lg: 0 12px 40px rgba(0,0,0,.12), 0 4px 12px rgba(0,0,0,.06);
-      --radius: 16px;
-      --radius-sm: 10px;
-      --radius-xs: 6px;
+      --radius: 8px;
+      --radius-sm: 8px;
+      --radius-xs: 4px;
       --transition: .25s cubic-bezier(.4,0,.2,1);
     }
 
     [data-theme="dark"] {
-      --bg: #0F0F1A;
-      --bg2: #18182A;
-      --card: #1E1E32;
-      --border: #2E2E4A;
-      --text: #F0EFFF;
-      --text2: #ABABCC;
-      --muted: #6A6A88;
-      --primary: #818CF8;
-      --primary-dark: #6366F1;
-      --primary-light: #1E1E42;
-      --primary-mid: #2D2D6A;
+      --bg: #0F0F14;
+      --bg2: #18181F;
+      --card: #1E1E28;
+      --border: #2E2E3A;
+      --text: #F0F0F0;
+      --text2: #ABABBB;
+      --muted: #6A6A7A;
+      --primary: #FD5836;
+      --primary-dark: #E04A2D;
+      --primary-light: #2A1A16;
+      --primary-mid: #3D2218;
       --shadow-sm: 0 1px 3px rgba(0,0,0,.3);
       --shadow: 0 4px 16px rgba(0,0,0,.3);
       --shadow-lg: 0 12px 40px rgba(0,0,0,.4);
     }
 
     body {
-      font-family: 'Inter', system-ui, sans-serif;
+      font-family: 'Space Grotesk', system-ui, sans-serif;
       background: var(--bg);
       color: var(--text);
       min-height: 100vh;
-      font-size: 15px;
+      font-size: 16.8px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
       transition: background var(--transition), color var(--transition);
@@ -146,7 +149,7 @@
     }
     .step-item.active .step-num {
       background: var(--primary); color: #fff;
-      box-shadow: 0 4px 12px rgba(79,70,229,.35);
+      box-shadow: 0 4px 12px rgba(253,88,54,.35);
     }
     .step-item.active .step-label { color: var(--primary); font-weight: 600; }
     .step-num {
@@ -944,9 +947,9 @@
 <header class="site-header" id="siteHeader">
   <a href="/" class="logo">
     <div class="logo-mark">
-      <img src="{{ url_for('static', filename='logo.png') }}" alt="ProPhoto"/>
+      <img src="https://www.eryslabs.com/favicon.ico" alt="Erys Labs"/>
     </div>
-    <span class="logo-text">pro<span>photo</span></span>
+    <span class="logo-text">erys<span>labs</span></span>
   </a>
   <div class="header-right">
     {% if current_account_email %}
@@ -1437,7 +1440,7 @@
 </div><!-- /app-main -->
 
 <footer>
-  <p class="footer-copy">pro photo &middot; passport sheets made simple &middot; built by <a href="#">erys labs</a></p>
+  <p class="footer-copy">erys labs &middot; AI-first passport photos &middot; <a href="https://www.eryslabs.com" target="_blank">eryslabs.com</a></p>
 </footer>
 
 <!-- ═══════════════════════════════════════════
@@ -1472,7 +1475,7 @@
   try { if (typeof emailjs !== 'undefined') emailjs.init("XJqjmVHK4ISEX0Zam"); } catch(e) {}
 
   /* ── State ── */
-  console.log('📸 ProPhoto v2026-04-18-v7 loaded');
+  console.log('📸 Erys Labs Passport v2026-04-19 loaded');
   const state = {
     photos: [],
     nextId: 1,
@@ -2881,7 +2884,7 @@
     <h3 id="noFaceTitle" style="font-size:1.4rem;font-weight:800;color:#1a1a2e;margin:0 0 8px;"></h3>
     <p id="noFaceMsg" style="font-size:.95rem;color:#666;line-height:1.5;margin:0 0 20px;"></p>
     <p style="font-size:.7rem;color:#aaa;margin:0 0 20px;">Powered by Erys Labs 🚀</p>
-    <button onclick="dismissNoFaceModal()" style="background:linear-gradient(135deg,#6c5ce7,#a855f7);color:#fff;border:none;border-radius:12px;padding:12px 32px;font-size:.95rem;font-weight:700;cursor:pointer;transition:transform .15s;">हुन्छ AI Sir ! 😄</button>
+    <button onclick="dismissNoFaceModal()" style="background:linear-gradient(135deg,#FD5836,#E04A2D);color:#fff;border:none;border-radius:8px;padding:12px 32px;font-size:.95rem;font-weight:700;cursor:pointer;transition:transform .15s;font-family:'Space Grotesk',sans-serif;">हुन्छ AI Sir ! 😄</button>
   </div>
 </div>
 <style>
