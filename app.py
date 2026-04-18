@@ -435,13 +435,13 @@ def _center_subject_in_passport_frame(
     body_cx = (x0 + x1) / 2.0
 
     # ── 2. ANATOMY EXTRACTION ──
-    # Default estimates from alpha bounding box
+    # Default estimates from alpha bounding box (always correct coordinate space)
     crown_y = y0
     chin_y  = y0 + bh * 0.40   # chin at ~40% of cutout height
-    eye_y   = y0 + bh * 0.20   # eyes at ~20% of cutout height
-    shoulder_y = y0 + bh * 0.60 # shoulders at ~60%
+    eye_y   = y0 + bh * 0.22   # eyes at ~22% of cutout height
 
     # Override with Cloudinary face data if available
+    # Scale face_data coords to match current image dimensions
     if face_data and len(face_data) > 0:
         f = face_data[0]
         fb = f.get("bounding_box", {})
@@ -449,7 +449,7 @@ def _center_subject_in_passport_frame(
         if fb and lm:
             f_top = fb.get("top", y0)
             f_h   = fb.get("height", bh * 0.35)
-            crown_y = f_top - f_h * 0.18  # hair/crown above face box
+            crown_y = f_top - f_h * 0.18
 
             le = lm.get("left_eye", {})
             re = lm.get("right_eye", {})
@@ -462,30 +462,39 @@ def _center_subject_in_passport_frame(
     head_h = max(1, chin_y - crown_y)
 
     # ── 3. CHEST TARGET ──
-    # 0.5× head height below chin = neck + upper chest/collar
-    chest_y = chin_y + head_h * 0.5
+    # Extend 0.8× head height below chin for neck + upper chest
+    chest_y = chin_y + head_h * 0.8
 
     # ── 4. PRIMARY CROP CALCULATION ──
-    # Head = 62% of frame height (balanced: fills frame without over-zoom)
-    HEAD_RATIO = 0.62
-    # Eyes at 38% from top
-    EYE_FROM_TOP = 0.38
+    # Head (crown→chin) = 55% of frame height
+    # Eyes at 32% from top of frame
+    # → chin lands at ~65% from top, leaving ~35% for body
+    HEAD_RATIO = 0.55
+    EYE_FROM_TOP = 0.32
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
 
-    # ── 5. CHEST INCLUSION ──
+    # ── 5. CHIN POSITION FAILSAFE ──
+    # If chin would appear below 70% of frame, expand crop to show more body
+    chin_in_frame = (chin_y - crop_top) / crop_h
+    if chin_in_frame > 0.70:
+        # Force chin to 65% from top
+        crop_h = (chin_y - crop_top) / 0.65
+        # Don't re-anchor eyes — keep the vertical position stable
+
+    # ── 6. CHEST INCLUSION ──
     crop_bottom = crop_top + crop_h
     if chest_y > crop_bottom - crop_h * 0.03:
         needed_h = (chest_y - crop_top) / 0.95
         if needed_h > crop_h:
             crop_h = needed_h
-            crop_top = eye_y - EYE_FROM_TOP * crop_h
 
-    # ── 6. HEAD MARGIN CHECK ──
+    # ── 7. HEAD MARGIN CHECK ──
+    # Ensure at least 5% margin above crown
     crown_pos = (crown_y - crop_top) / crop_h
-    if crown_pos < 0.03:
-        crop_top = crown_y - 0.05 * crop_h
+    if crown_pos < 0.04:
+        crop_top = crown_y - 0.06 * crop_h
 
     # Re-verify chest
     crop_bottom = crop_top + crop_h

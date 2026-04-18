@@ -1929,32 +1929,38 @@
     const headH  = Math.max(1, chinY - crownY);  // full head height
 
     // ── 3. CHEST TARGET ──
-    // 0.5× head below chin = neck + upper chest
-    let chestY = chinY + headH * 0.5;
+    // 0.8× head below chin = neck + upper chest/shoulders
+    let chestY = chinY + headH * 0.8;
 
     // ── 4. PRIMARY CROP ──
-    // Head = 62% of frame (balanced: fills frame without over-zoom)
-    const HEAD_RATIO = 0.62;
-    // Eyes at 38% from top
-    const EYE_FROM_TOP = 0.38;
+    // Head = 55% of frame, eyes at 32% from top
+    // → chin at ~65%, body fills ~35% below
+    const HEAD_RATIO = 0.55;
+    const EYE_FROM_TOP = 0.32;
 
     let cropH   = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
 
-    // ── 5. CHEST INCLUSION ──
+    // ── 5. CHIN POSITION FAILSAFE ──
+    // If chin below 70% of frame, expand crop to show more body
+    let chinInFrame = (chinY - cropTop) / cropH;
+    if (chinInFrame > 0.70) {
+      cropH = (chinY - cropTop) / 0.65;
+    }
+
+    // ── 6. CHEST INCLUSION ──
     let cropBottom = cropTop + cropH;
     if (chestY > cropBottom - cropH * 0.03) {
       const neededH = (chestY - cropTop) / 0.95;
       if (neededH > cropH) {
         cropH = neededH;
-        cropTop = eyeY - EYE_FROM_TOP * cropH;
       }
     }
 
-    // ── 6. HEAD MARGIN CHECK ──
+    // ── 7. HEAD MARGIN CHECK ──
     const crownPos = (crownY - cropTop) / cropH;
-    if (crownPos < 0.03) {
-      cropTop = crownY - 0.04 * cropH;
+    if (crownPos < 0.04) {
+      cropTop = crownY - 0.06 * cropH;
     }
 
     // Re-verify chest
