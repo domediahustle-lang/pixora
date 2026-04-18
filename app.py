@@ -809,7 +809,9 @@ def process_single_image(
         # Frontend already framed the image — skip re-framing.
         # APIs (remove.bg, Cloudinary) may have changed canvas dimensions.
         # Restore to original pre-cropped canvas size before final resize.
+        print(f"[pre_cropped] orig_canvas={orig_canvas_w}×{orig_canvas_h}, enh_rgb={enh_rgb.size}, alpha={alpha_cutout.size}, target={frame_w}×{frame_h}")
         if enh_rgb.size != (orig_canvas_w, orig_canvas_h):
+            print(f"[pre_cropped] RESTORING from {enh_rgb.size} → {orig_canvas_w}×{orig_canvas_h}")
             enh_rgb = enh_rgb.resize((orig_canvas_w, orig_canvas_h), Image.LANCZOS)
             alpha_cutout = alpha_cutout.resize((orig_canvas_w, orig_canvas_h), Image.LANCZOS)
         # Now resize to exact frame dimensions and composite onto bg color.
@@ -888,7 +890,7 @@ def process():
         passport_height = 600
     else:
         passport_width  = int(request.form.get("width", 600))
-        passport_height = int(passport_width * 1.25)
+        passport_height = int(request.form.get("height", int(passport_width * 1.25)))
         
     border = int(request.form.get("border", 2))
     spacing = int(request.form.get("spacing", 10))
@@ -910,6 +912,7 @@ def process():
         return "No image uploaded", 400
 
     pre_cropped = request.form.get("pre_cropped", "0") == "1"
+    print(f"[process] template={template}, size={passport_width}×{passport_height}, pre_cropped={pre_cropped}, outfit={outfit}")
 
     total_copies = sum(c for _, c in images_data)
     passport_images = []
