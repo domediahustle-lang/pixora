@@ -1928,34 +1928,23 @@
     const chinY  = fB;                   // chin = bottom of detector box
     const headH  = Math.max(1, chinY - crownY);  // full head height
 
-    // ── 3. SMART CHEST DETECTION ──
-    // If body is visible below chin, use ACTUAL body extent.
-    // Only estimate if face-only (close_up) input.
-    const bodyBelowChin = iH - chinY;
-    let chestY;
-
-    if (inputType === 'full_body' || inputType === 'half_body') {
-      // Body IS visible — use actual image extent, cap reasonably
-      chestY = Math.min(iH, chinY + headH * 0.9);
-    } else {
-      // Close-up: estimate chest (may extend beyond image → bg fills)
-      chestY = chinY + headH * 1.0;
-    }
+    // ── 3. CHEST TARGET ──
+    // Just neck + collar area (0.4× head below chin)
+    let chestY = chinY + headH * 0.4;
 
     // ── 4. PRIMARY CROP ──
-    // Head = 68% of frame height (tighter framing, subject fills frame)
-    const HEAD_RATIO = 0.68;
-    // Eyes at 38% from top (= 62% from bottom of frame)
-    const EYE_FROM_TOP = 0.38;
+    // Head = 75% of frame height (tight professional framing)
+    const HEAD_RATIO = 0.75;
+    // Eyes at 35% from top
+    const EYE_FROM_TOP = 0.35;
 
     let cropH   = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
 
-    // ── 5. CHEST INCLUSION ENFORCEMENT ──
-    // Chest MUST be within the frame. If not, expand crop slightly.
+    // ── 5. CHEST INCLUSION ──
     let cropBottom = cropTop + cropH;
-    if (chestY > cropBottom - cropH * 0.05) {
-      const neededH = (chestY - cropTop) / 0.92;
+    if (chestY > cropBottom - cropH * 0.03) {
+      const neededH = (chestY - cropTop) / 0.95;
       if (neededH > cropH) {
         cropH = neededH;
         cropTop = eyeY - EYE_FROM_TOP * cropH;
@@ -1963,16 +1952,15 @@
     }
 
     // ── 6. HEAD MARGIN CHECK ──
-    // Ensure at least 3% margin above crown
     const crownPos = (crownY - cropTop) / cropH;
     if (crownPos < 0.03) {
-      cropTop = crownY - 0.05 * cropH;
+      cropTop = crownY - 0.04 * cropH;
     }
 
-    // Re-verify chest is still included
+    // Re-verify chest
     cropBottom = cropTop + cropH;
-    if (chestY > cropBottom - cropH * 0.03) {
-      cropH = (chestY - cropTop) / 0.92;
+    if (chestY > cropBottom - cropH * 0.02) {
+      cropH = (chestY - cropTop) / 0.96;
     }
 
     // ── 7. FIT INTO ASPECT RATIO ──

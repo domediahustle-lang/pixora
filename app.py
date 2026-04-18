@@ -437,9 +437,9 @@ def _center_subject_in_passport_frame(
     # ── 2. ANATOMY EXTRACTION ──
     # Default estimates from alpha bounding box
     crown_y = y0
-    chin_y  = y0 + bh * 0.50   # estimate chin at 50% of cutout height
-    eye_y   = y0 + bh * 0.22   # estimate eyes at 22% of cutout height
-    shoulder_y = y0 + bh * 0.65 # estimate shoulders at 65%
+    chin_y  = y0 + bh * 0.35   # chin at ~35% of cutout height (typical half-body)
+    eye_y   = y0 + bh * 0.18   # eyes at ~18% of cutout height
+    shoulder_y = y0 + bh * 0.55 # shoulders at ~55%
 
     # Override with Cloudinary face data if available
     if face_data and len(face_data) > 0:
@@ -448,8 +448,8 @@ def _center_subject_in_passport_frame(
         lm = f.get("landmarks", {})
         if fb and lm:
             f_top = fb.get("top", y0)
-            f_h   = fb.get("height", bh * 0.5)
-            crown_y = f_top - f_h * 0.20  # hair/crown above face box
+            f_h   = fb.get("height", bh * 0.35)
+            crown_y = f_top - f_h * 0.15  # hair/crown above face box
 
             le = lm.get("left_eye", {})
             re = lm.get("right_eye", {})
@@ -461,48 +461,37 @@ def _center_subject_in_passport_frame(
 
     head_h = max(1, chin_y - crown_y)
 
-    # ── 3. SMART CHEST DETECTION ──
-    # Key insight: if body is visible below chin in the cutout, use the ACTUAL
-    # body extent — don't blindly add 1.3× head height which makes subject tiny.
-    visible_bottom = y1
-    body_below_chin = visible_bottom - chin_y
-
-    if body_below_chin > head_h * 0.3:
-        # Body/chest IS visible in the cutout — use actual extent
-        # Cap at a reasonable limit (1.0× head below chin for upper chest)
-        chest_y = min(visible_bottom, chin_y + head_h * 0.9)
-    else:
-        # Face-only input — estimate chest position
-        chest_y = chin_y + head_h * 1.0
+    # ── 3. CHEST TARGET ──
+    # Just include neck + collar area, NOT deep chest
+    # 0.4× head height below chin = neck + upper collar
+    chest_y = chin_y + head_h * 0.4
 
     # ── 4. PRIMARY CROP CALCULATION ──
-    # Head = 68% of frame height (tighter framing, subject fills frame)
-    HEAD_RATIO = 0.68
-    # Eyes at 38% from top (= 62% from bottom of frame)
-    EYE_FROM_TOP = 0.38
+    # Head = 75% of frame height (tight professional framing)
+    HEAD_RATIO = 0.75
+    # Eyes at 35% from top
+    EYE_FROM_TOP = 0.35
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
 
-    # ── 5. CHEST INCLUSION ENFORCEMENT ──
-    # Chest MUST be within the frame. If not, expand crop slightly.
+    # ── 5. CHEST INCLUSION ──
     crop_bottom = crop_top + crop_h
-    if chest_y > crop_bottom - crop_h * 0.05:
-        needed_h = (chest_y - crop_top) / 0.92
+    if chest_y > crop_bottom - crop_h * 0.03:
+        needed_h = (chest_y - crop_top) / 0.95
         if needed_h > crop_h:
             crop_h = needed_h
             crop_top = eye_y - EYE_FROM_TOP * crop_h
 
     # ── 6. HEAD MARGIN CHECK ──
-    # Ensure at least 4% margin above crown
     crown_pos = (crown_y - crop_top) / crop_h
     if crown_pos < 0.03:
-        crop_top = crown_y - 0.05 * crop_h
+        crop_top = crown_y - 0.04 * crop_h
 
-    # Re-verify chest is still included after adjustments
+    # Re-verify chest
     crop_bottom = crop_top + crop_h
     if chest_y > crop_bottom - crop_h * 0.02:
-        crop_h = (chest_y - crop_top) / 0.94
+        crop_h = (chest_y - crop_top) / 0.96
 
     # ── 7. SCALE & COMPOSITE ──
     scale = frame_h / crop_h
