@@ -1853,22 +1853,8 @@
     const iH = img.naturalHeight;
     let aiAttempted = false;
 
-    // Method 1: Browser native FaceDetector (Chrome desktop)
-    if ('FaceDetector' in window) {
-      try {
-        aiAttempted = true;
-        const detector = new FaceDetector({ maxDetectedFaces: 1, fastMode: false });
-        const faces = await detector.detect(img);
-        if (faces.length > 0) {
-          const b = faces[0].boundingBox;
-          console.log('Face detected via FaceDetector API');
-          return { fL: b.left, fT: b.top, fR: b.left + b.width, fB: b.top + b.height,
-                   iW, iH };
-        }
-      } catch(e) { console.warn('FaceDetector API error:', e); }
-    }
-
-    // Method 2: BlazeFace (TF.js)
+    // Method 1 (PRIMARY): BlazeFace — specifically trained on HUMAN faces
+    // Returns probability score so we can reject animal faces
     try {
       const model = await _ensureFaceModel();
       if (model) {
@@ -1880,17 +1866,40 @@
         const preds = await model.estimateFaces(canvas, false);
         if (preds && preds.length > 0) {
           const f = preds[0];
-          const tl = [f.topLeft[0], f.topLeft[1]];
-          const br = [f.bottomRight[0], f.bottomRight[1]];
-          const lm = f.landmarks ? f.landmarks.map(p => [p[0], p[1]]) : null;
-          console.log('Face detected via BlazeFace');
-          return { fL: tl[0], fT: tl[1], fR: br[0], fB: br[1],
-                   iW, iH, landmarks: lm };
+          const prob = f.probability ? (Array.isArray(f.probability) ? f.probability[0] : f.probability) : 0;
+          console.log(`BlazeFace: probability=${(prob*100).toFixed(1)}%`);
+          // Only accept high-confidence human face detections
+          if (prob > 0.85) {
+            const tl = [f.topLeft[0], f.topLeft[1]];
+            const br = [f.bottomRight[0], f.bottomRight[1]];
+            const lm = f.landmarks ? f.landmarks.map(p => [p[0], p[1]]) : null;
+            console.log('Human face confirmed via BlazeFace');
+            return { fL: tl[0], fT: tl[1], fR: br[0], fB: br[1],
+                     iW, iH, landmarks: lm };
+          } else {
+            console.log('BlazeFace detection rejected — low confidence (likely not human)');
+          }
         }
       }
     } catch(e) { console.warn('BlazeFace error:', e); }
 
-    // If AI ran but found no face → confirmed no human face
+    // Method 2 (FALLBACK): Browser FaceDetector — only if BlazeFace unavailable
+    // Note: FaceDetector can't distinguish human vs animal, so only used as last resort
+    if (!aiAttempted && 'FaceDetector' in window) {
+      try {
+        aiAttempted = true;
+        const detector = new FaceDetector({ maxDetectedFaces: 1, fastMode: false });
+        const faces = await detector.detect(img);
+        if (faces.length > 0) {
+          const b = faces[0].boundingBox;
+          console.log('Face detected via FaceDetector API (fallback)');
+          return { fL: b.left, fT: b.top, fR: b.left + b.width, fB: b.top + b.height,
+                   iW, iH };
+        }
+      } catch(e) { console.warn('FaceDetector API error:', e); }
+    }
+
+    // If AI ran but found no human face → confirmed no human
     if (aiAttempted) {
       console.log('AI ran but no human face detected');
       return null;
