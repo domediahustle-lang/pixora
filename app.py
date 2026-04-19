@@ -457,34 +457,33 @@ def _center_subject_in_passport_frame(
 
     head_h = max(1, chin_y - crown_y)
     
-    # ── 3. FRAMING PARAMETERS ──
+    # ── 3. HEAD ANATOMY ESTIMATION ──
+    # Eye-to-Chin is the most stable metric for head height (approx 58%)
+    eye_to_chin_h = max(1, chin_y - eye_y)
+    head_h = eye_to_chin_h / 0.58
+    crown_y = chin_y - head_h
+
+    # ── 4. FRAMING PARAMETERS ──
     is_square = abs((frame_w / frame_h) - 1.0) < 0.05
-    
-    # Square Visa (US): Absolute limit to minimize chest (Head 69%, Eyes 31% from top)
-    HEAD_RATIO = 0.69 if is_square else 0.65
-    EYE_FROM_TOP = 0.31 if is_square else 0.38
+    HEAD_RATIO = 0.68 if is_square else 0.65
+    EYE_FROM_TOP = 0.33 if is_square else 0.38
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
 
-    # ── 4. CHIN POSITION FAILSAFE ──
+    # ── 5. FAILSAFES ──
+    # Chin position
     chin_in_frame = (chin_y - crop_top) / crop_h
-    if is_square:
-        if chin_in_frame > 0.95:
-            crop_h = (chin_y - crop_top) / 0.90
-    else:
-        if chin_in_frame > 0.78:
-            crop_h = (chin_y - crop_top) / 0.75
+    if chin_in_frame > 0.88:
+        crop_h = (chin_y - crop_top) / 0.85
+        crop_top = eye_y - EYE_FROM_TOP * crop_h
 
-    # ── 5. CHEST/SHOULDER INCLUSION ──
-    # For Square Visa, include very little chest (0.1x head height)
-    chest_margin = 0.10 if is_square else 0.35
-    chest_y = chin_y + head_h * chest_margin
-    crop_bottom = crop_top + crop_h
-    if chest_y > crop_bottom - crop_h * 0.02:
-        needed_h = (chest_y - crop_top) / 0.98
-        if needed_h > crop_h:
-            crop_h = needed_h
+    # Crown margin
+    crown_pos = (crown_y - crop_top) / crop_h
+    if crown_pos < 0.05:
+        crop_top = crown_y - 0.06 * crop_h
+        if (chin_y - crop_top) / crop_h > 0.90:
+            crop_h = (chin_y - crop_top) / 0.86
 
     # ── 6. HEAD MARGIN CHECK ──
     crown_pos = (crown_y - crop_top) / crop_h

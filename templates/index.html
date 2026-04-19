@@ -2077,45 +2077,37 @@
       eyeY = fT + faceH * 0.38;
     }
 
-    // ── 2. HEAD ANATOMY ──
-    const crownY = fT - faceH * 0.25;
-    const chinY  = fB;
-    const headH  = Math.max(1, chinY - crownY);
+    // ── 2. HEAD ANATOMY ESTIMATION ──
+    // Instead of using bounding box top (unreliable due to hair), 
+    // use Eye-to-Chin as the anchor. It's roughly 58% of total head height.
+    const eyeToChinH = Math.max(1, chinY - eyeY);
+    const headH = eyeToChinH / 0.58; 
+    const crownY = chinY - headH;
 
     // ── 3. FRAMING PARAMETERS ──
-    // Standard Passport: Head ~65% of frame, eyes at 38% from top
-    // Square Visa (US): ABSOLUTE LIMITS (Head 69%, Eyes 31% from top)
-    // This minimizes chest visibility as much as legally possible.
-    let HEAD_RATIO = isSquare ? 0.69 : 0.65;
-    let EYE_FROM_TOP = isSquare ? 0.31 : 0.38;
+    // US Passport/Visa 2x2 Target:
+    // Head size: 68% of frame (legal limit 50-69%)
+    // Eyes position: 33% from top (legal limit 31-44% from top)
+    const HEAD_RATIO = isSquare ? 0.68 : 0.65;
+    const EYE_FROM_TOP = isSquare ? 0.33 : 0.38;
 
-    let cropH   = headH / HEAD_RATIO;
+    let cropH = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
 
     // ── 4. CHIN POSITION FAILSAFE ──
     let chinInFrame = (chinY - cropTop) / cropH;
-    if (isSquare) {
-      // For square, ensure chin is near the bottom to keep face large
-      if (chinInFrame > 0.95) {
-        cropH = (chinY - cropTop) / 0.90;
-      }
-    } else {
-      if (chinInFrame > 0.78) {
-        cropH = (chinY - cropTop) / 0.75;
-      }
+    if (chinInFrame > 0.88) {
+        cropH = (chinY - cropTop) / 0.85;
+        cropTop = eyeY - EYE_FROM_TOP * cropH;
     }
 
-    // ── 5. CHEST/SHOULDER INCLUSION ──
-    // For Square Visa, we want MINIMAL chest (just the very top of shoulders)
-    let chestMargin = isSquare ? 0.10 : 0.35;
-    let chestY = chinY + headH * chestMargin;
-    let cropBottom = cropTop + cropH;
-    
-    if (chestY > cropBottom - cropH * 0.02) {
-      const neededH = (chestY - cropTop) / 0.98;
-      if (neededH > cropH) {
-        cropH = neededH;
-      }
+    // ── 5. CROWN MARGIN FAILSAFE ──
+    let crownPos = (crownY - cropTop) / cropH;
+    if (crownPos < 0.05) {
+        cropTop = crownY - 0.06 * cropH;
+        if ((chinY - cropTop) / cropH > 0.90) {
+            cropH = (chinY - cropTop) / 0.86;
+        }
     }
 
     // ── 6. HEAD MARGIN CHECK ──
