@@ -2064,84 +2064,85 @@
     const faceH  = fB - fT;
     let faceCX = (fL + fR) / 2;
     const inputType = _classifyInputType(det);
-    console.log(`📐 Input: type=${inputType}, face=[${Math.round(fL)},${Math.round(fT)},${Math.round(fR)},${Math.round(fB)}], faceH=${Math.round(faceH)}, image=${iW}×${iH}, ratio=${(faceH/iH*100).toFixed(0)}%, frameAR=${frameAR.toFixed(2)}`);
+    
+    // Determine if we are doing a square (Visa) or standard (Passport) crop
+    const isSquare = Math.abs(frameAR - 1.0) < 0.05;
+    
+    console.log(`📐 Input: type=${inputType}, face=[${Math.round(fL)},${Math.round(fT)},${Math.round(fR)},${Math.round(fB)}], faceH=${Math.round(faceH)}, image=${iW}×${iH}, ratio=${(faceH/iH*100).toFixed(0)}%, frameAR=${frameAR.toFixed(2)}, isSquare=${isSquare}`);
 
     // ── 1. EYE LEVEL & HORIZONTAL CENTER ──
     let eyeY;
     if (landmarks && landmarks.length >= 2) {
       eyeY = (landmarks[0][1] + landmarks[1][1]) / 2;
       faceCX = (landmarks[0][0] + landmarks[1][0]) / 2;
-      console.log(`📐 Eyes from landmarks: eyeY=${Math.round(eyeY)}, faceCX=${Math.round(faceCX)}`);
     } else {
       eyeY = fT + faceH * 0.38;
-      console.log(`📐 Eyes estimated: eyeY=${Math.round(eyeY)}`);
     }
 
     // ── 2. HEAD ANATOMY ──
     const crownY = fT - faceH * 0.25;
     const chinY  = fB;
     const headH  = Math.max(1, chinY - crownY);
-    console.log(`📐 Head: crownY=${Math.round(crownY)}, chinY=${Math.round(chinY)}, headH=${Math.round(headH)}`);
 
-    // ── 3. CHEST TARGET ──
-    let chestY = chinY + headH * 0.30;
-    console.log(`📐 Chest: chestY=${Math.round(chestY)}`);
-
-    // ── 4. PRIMARY CROP ──
-    const HEAD_RATIO = 0.65;
-    const EYE_FROM_TOP = 0.38;
+    // ── 3. FRAMING PARAMETERS ──
+    // Standard Passport: Head ~65% of frame, eyes at 38% from top
+    // Square Visa (US/India): Head 50-69% (target 64%), eyes at 56-69% from bottom (target 64% from bottom = 36% from top)
+    let HEAD_RATIO = isSquare ? 0.64 : 0.65;
+    let EYE_FROM_TOP = isSquare ? 0.36 : 0.38;
 
     let cropH   = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
-    console.log(`📐 Primary crop: cropH=${Math.round(cropH)}, cropTop=${Math.round(cropTop)}`);
 
-    // ── 5. CHIN POSITION FAILSAFE ──
+    // ── 4. CHIN POSITION FAILSAFE ──
     let chinInFrame = (chinY - cropTop) / cropH;
-    console.log(`📐 Chin in frame: ${(chinInFrame*100).toFixed(1)}%`);
-    if (chinInFrame > 0.78) {
-      cropH = (chinY - cropTop) / 0.75;
-      console.log(`📐 Chin failsafe: expanded cropH to ${Math.round(cropH)}`);
+    if (isSquare) {
+      // For square, ensure chin is well above the bottom to avoid "full chest"
+      if (chinInFrame > 0.88) {
+        cropH = (chinY - cropTop) / 0.84;
+      }
+    } else {
+      if (chinInFrame > 0.78) {
+        cropH = (chinY - cropTop) / 0.75;
+      }
     }
 
-    // ── 6. CHEST INCLUSION ──
+    // ── 5. CHEST/SHOULDER INCLUSION ──
+    // For Square Visa, we want VERY LITTLE chest (just the collar/top of tie)
+    let chestMargin = isSquare ? 0.20 : 0.35;
+    let chestY = chinY + headH * chestMargin;
     let cropBottom = cropTop + cropH;
+    
+    // Only expand if absolutely necessary for the chin
     if (chestY > cropBottom - cropH * 0.02) {
-      const neededH = (chestY - cropTop) / 0.97;
+      const neededH = (chestY - cropTop) / 0.98;
       if (neededH > cropH) {
-        console.log(`📐 Chest inclusion: expanding cropH from ${Math.round(cropH)} to ${Math.round(neededH)}`);
         cropH = neededH;
       }
     }
 
-    // ── 7. HEAD MARGIN CHECK ──
+    // ── 6. HEAD MARGIN CHECK ──
     const crownPos = (crownY - cropTop) / cropH;
-    console.log(`📐 Crown position: ${(crownPos*100).toFixed(1)}% from top`);
     if (crownPos < 0.08) {
       cropTop = crownY - 0.10 * cropH;
-      console.log(`📐 Head margin fix: new cropTop=${Math.round(cropTop)}`);
     }
 
-    // Re-verify chest
-    cropBottom = cropTop + cropH;
-    if (chestY > cropBottom - cropH * 0.01) {
-      cropH = (chestY - cropTop) / 0.98;
-      console.log(`📐 Re-verify chest: expanded cropH to ${Math.round(cropH)}`);
-    }
-
-    // ── 8. FIT INTO ASPECT RATIO ──
+    // ── 7. FIT INTO ASPECT RATIO ──
     const cropW    = cropH * frameAR;
     const cropLeft = faceCX - cropW / 2;
 
-    // ── 9. CLAMP COORDINATES ──
+    // ── 8. FINAL COORDINATES ──
+    // IMPORTANT: Remove clamping to allow box to go outside image (ViewMode 0 will pad with white)
+    // This prevents the "Full Chest" issue when there is not enough space above the head.
     let finalX = cropLeft;
-    let finalY = Math.max(cropTop, -cropH * 0.1);
+    let finalY = cropTop;
     let finalW = Math.max(cropW, 40);
     let finalH = Math.max(cropH, 40);
-    if (finalX < -finalW * 0.3) finalX = -finalW * 0.3;
-    if (finalX > iW - finalW * 0.7) finalX = iW - finalW * 0.7;
+    
+    // Safety: prevent extreme off-canvas crops unless necessary
+    if (finalX < -finalW * 0.5) finalX = -finalW * 0.5;
+    if (finalX > iW - finalW * 0.5) finalX = iW - finalW * 0.5;
 
     console.log(`📐 FINAL CROP: x=${Math.round(finalX)} y=${Math.round(finalY)} w=${Math.round(finalW)} h=${Math.round(finalH)}`);
-    console.log(`📐 Head fills ${(headH/finalH*100).toFixed(0)}% of frame, eyes at ${((eyeY-finalY)/finalH*100).toFixed(0)}% from top`);
 
     return {
       x: finalX,
@@ -2355,63 +2356,67 @@
     if (!photo) return;
 
     const img = $('cropImage');
-    // Always use original photo — never the cropped output
-    img.src = photo.url;
+    
+    // Ensure the image is fully loaded before initializing Cropper to prevent dimension bugs
+    img.onload = () => {
+      if (activeCropper) { activeCropper.destroy(); activeCropper = null; }
 
-    if (activeCropper) { activeCropper.destroy(); activeCropper = null; }
+      const ar = state.frameW / state.frameH;
+      activeCropper = new Cropper(img, {
+        aspectRatio: ar,
+        initialAspectRatio: ar,
+        viewMode: 0,
+        dragMode: 'move',
+        autoCropArea: 1.0,
+        background: true,
+        guides: true,
+        center: true,
+        highlight: true,
+        responsive: true,
+        scalable: true,
+        zoomable: true,
+        zoomOnTouch: true,
+        zoomOnWheel: true,
+        cropBoxMovable: true,
+        cropBoxResizable: true,
+        minCropBoxWidth: 60,
+        minCropBoxHeight: 60,
+        async ready() {
+          zoomToFitImage();
+          _setFullImageCrop();
 
-    const ar = state.frameW / state.frameH;
-    activeCropper = new Cropper(img, {
-      aspectRatio: ar,
-      initialAspectRatio: ar,
-      viewMode: 0,
-      dragMode: 'move',
-      autoCropArea: 1.0,
-      background: true,
-      guides: true,
-      center: true,
-      highlight: true,
-      responsive: true,
-      scalable: true,
-      zoomable: true,
-      zoomOnTouch: true,
-      zoomOnWheel: true,
-      cropBoxMovable: true,
-      cropBoxResizable: true,
-      minCropBoxWidth: 60,
-      minCropBoxHeight: 60,
-      async ready() {
-        zoomToFitImage();
-        _setFullImageCrop();
+          // Style ALL cropper layers to show bg color instead of checkerboard
+          _updateCropperBgColor();
 
-        // Style ALL cropper layers to show bg color instead of checkerboard
-        _updateCropperBgColor();
-
-        // Show status while AI model loads
-        const btn = $('autoAdjustBtn');
-        if (_faceModelLoading) {
-          const origHTML = btn.innerHTML;
-          btn.innerHTML = '<span class="spin-inline"></span> Loading AI…';
-          btn.disabled = true;
-          let waited = 0;
-          while (_faceModelLoading && waited < 15000) {
-            await new Promise(r => setTimeout(r, 300));
-            waited += 300;
+          // Show status while AI model loads
+          const btn = $('autoAdjustBtn');
+          if (_faceModelLoading) {
+            const origHTML = btn.innerHTML;
+            btn.innerHTML = '<span class="spin-inline"></span> Loading AI…';
+            btn.disabled = true;
+            let waited = 0;
+            while (_faceModelLoading && waited < 15000) {
+              await new Promise(r => setTimeout(r, 300));
+              waited += 300;
+            }
+            btn.innerHTML = origHTML;
+            btn.disabled = false;
           }
-          btn.innerHTML = origHTML;
-          btn.disabled = false;
+          await runAutoAdjust(true);
+        },
+        crop() {
+          debouncedSyncPreview();
+        },
+        zoom(e) {
+          const ratio = Math.max(0.05, Math.min(3, e.detail.ratio));
+          $('zoomSlider').value = ratio;
+          $('zoomVal').textContent = Math.round(ratio * 100) + '%';
         }
-        await runAutoAdjust(true);
-      },
-      crop() {
-        debouncedSyncPreview();
-      },
-      zoom(e) {
-        const ratio = Math.max(0.05, Math.min(3, e.detail.ratio));
-        $('zoomSlider').value = ratio;
-        $('zoomVal').textContent = Math.round(ratio * 100) + '%';
-      }
-    });
+      });
+    };
+    img.src = photo.url;
+    // If image is already cached/loaded, trigger onload manually
+    if (img.complete) img.dispatchEvent(new Event('load'));
   }
 
   // Crop controls

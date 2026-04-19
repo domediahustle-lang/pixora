@@ -413,13 +413,7 @@ def _center_subject_in_passport_frame(
 ) -> Image.Image:
     """
     ICAO 9303 compliant passport framing engine.
-
-    Rules enforced:
-      1. Head (crown→chin) = 70% of frame height (ICAO 70-80% range)
-      2. Eyes at 35% from top
-      3. Bottom crop includes neck + upper shoulders
-      4. Horizontal centering uses face midline (eye midpoint) when available
-      5. NEVER produce face-only crop — always show neck
+    Supports both standard (Passport) and square (Visa) formats.
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
@@ -434,13 +428,11 @@ def _center_subject_in_passport_frame(
     body_cx = (x0 + x1) / 2.0
 
     # ── 2. ANATOMY EXTRACTION ──
-    # Default estimates from alpha bounding box
     crown_y = y0
-    chin_y  = y0 + bh * 0.40   # chin at ~40% of cutout height
-    eye_y   = y0 + bh * 0.22   # eyes at ~22% of cutout height
-    face_cx = body_cx           # fallback: use body center
+    chin_y  = y0 + bh * 0.40
+    eye_y   = y0 + bh * 0.22
+    face_cx = body_cx
 
-    # Override with Cloudinary face data if available
     if face_data and len(face_data) > 0:
         f = face_data[0]
         fb = f.get("bounding_box", {})
@@ -456,55 +448,51 @@ def _center_subject_in_passport_frame(
             re = lm.get("right_eye", {})
             if le and re:
                 eye_y = (le.get("y", eye_y) + re.get("y", eye_y)) / 2.0
-                # Use eye midpoint for precise horizontal centering
                 face_cx = (le.get("x", face_cx) + re.get("x", face_cx)) / 2.0
             else:
-                # Fallback to face bounding box center
                 face_cx = f_left + f_w / 2.0
 
             ch = lm.get("chin", {})
             chin_y = ch.get("y", f_top + f_h)
 
     head_h = max(1, chin_y - crown_y)
-
-    # ── 3. CHEST TARGET ──
-    # Extend 0.3× head height below chin for neck + collar
-    chest_y = chin_y + head_h * 0.30
-
-    # ── 4. PRIMARY CROP CALCULATION ──
-    # ICAO 9303: Head (crown→chin) = 65% of frame height
-    # Eyes at 38% from top of frame
-    HEAD_RATIO = 0.65
-    EYE_FROM_TOP = 0.38
+    
+    # ── 3. FRAMING PARAMETERS ──
+    is_square = abs((frame_w / frame_h) - 1.0) < 0.05
+    
+    # Standard Passport: Head ~65%
+    # Square Visa (US/India): Head target 64%, Eyes target 36% from top
+    HEAD_RATIO = 0.64 if is_square else 0.65
+    EYE_FROM_TOP = 0.36 if is_square else 0.38
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
 
-    # ── 5. CHIN POSITION FAILSAFE ──
-    # If chin would appear below 78% of frame, expand crop slightly
+    # ── 4. CHIN POSITION FAILSAFE ──
     chin_in_frame = (chin_y - crop_top) / crop_h
-    if chin_in_frame > 0.78:
-        crop_h = (chin_y - crop_top) / 0.75
+    if is_square:
+        if chin_in_frame > 0.88:
+            crop_h = (chin_y - crop_top) / 0.84
+    else:
+        if chin_in_frame > 0.78:
+            crop_h = (chin_y - crop_top) / 0.75
 
-    # ── 6. CHEST INCLUSION ──
+    # ── 5. CHEST/SHOULDER INCLUSION ──
+    # For Square Visa, include very little chest (0.2x head height)
+    chest_margin = 0.20 if is_square else 0.35
+    chest_y = chin_y + head_h * chest_margin
     crop_bottom = crop_top + crop_h
     if chest_y > crop_bottom - crop_h * 0.02:
-        needed_h = (chest_y - crop_top) / 0.97
+        needed_h = (chest_y - crop_top) / 0.98
         if needed_h > crop_h:
             crop_h = needed_h
 
-    # ── 7. HEAD MARGIN CHECK ──
-    # Ensure at least 8% margin above crown
+    # ── 6. HEAD MARGIN CHECK ──
     crown_pos = (crown_y - crop_top) / crop_h
     if crown_pos < 0.08:
         crop_top = crown_y - 0.10 * crop_h
 
-    # Re-verify chest
-    crop_bottom = crop_top + crop_h
-    if chest_y > crop_bottom - crop_h * 0.01:
-        crop_h = (chest_y - crop_top) / 0.98
-
-    # ── 8. SCALE & COMPOSITE ──
+    # ── 7. SCALE & COMPOSITE ──
     scale = frame_h / crop_h
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
@@ -512,9 +500,7 @@ def _center_subject_in_passport_frame(
     resized_rgb   = subject_rgb.resize((new_w, new_h), Image.LANCZOS)
     resized_alpha = alpha.resize((new_w, new_h), Image.LANCZOS)
 
-    # Horizontal: face midline (eyes center) aligns to center of frame
     paste_x = int(frame_w / 2.0 - face_cx * scale)
-    # Vertical: top of calculated crop aligns to top of frame
     paste_y = int(-crop_top * scale)
 
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
@@ -701,23 +687,35 @@ def process_single_image(
     # Skip Cloudinary gen_restore/rotation/upscale — they can shift the subject.
     # ═══════════════════════════════════════════════════════════════════
     if pre_cropped:
+        # Load the image (it might have an outfit applied already)
         orig_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
         orig_w, orig_h = orig_img.size
-        print(f"[pre_cropped] input={orig_w}×{orig_h}, target={frame_w}×{frame_h}")
+        print(f"[pre_cropped] input={orig_w}x{orig_h}, target={frame_w}x{frame_h}")
 
         if REMOVE_BG_API_KEY:
             response = requests.post(
                 "https://api.remove.bg/v1.0/removebg",
                 files={"image_file": input_image_bytes},
-                data={"size": "full"},  # MUST preserve exact canvas dimensions
+                data={"size": "full"},  # Preserve exact canvas dimensions
                 headers={"X-Api-Key": REMOVE_BG_API_KEY},
             )
             if response.status_code == 200:
                 cutout = _to_rgba_cutout(Image.open(BytesIO(response.content)))
-                # Ensure cutout matches original canvas (remove.bg may still resize)
+                # CRITICAL: If remove.bg resized the image, we MUST restore its canvas
+                # to match orig_img to maintain the user's framing geometry.
                 if cutout.size != (orig_w, orig_h):
-                    print(f"[pre_cropped] remove.bg changed size: {cutout.size} → restoring {orig_w}×{orig_h}")
-                    cutout = cutout.resize((orig_w, orig_h), Image.LANCZOS)
+                    print(f"[pre_cropped] remove.bg changed size: {cutout.size} -> restoring {orig_w}x{orig_h}")
+                    # If it's a minor difference, resize is fine. 
+                    # If it's a major difference, it might be a crop-to-subject.
+                    if abs(cutout.width/cutout.height - orig_w/orig_h) < 0.01:
+                        cutout = cutout.resize((orig_w, orig_h), Image.LANCZOS)
+                    else:
+                        # Paste onto original sized canvas to avoid distortion
+                        new_canvas = Image.new("RGBA", (orig_w, orig_h), (0,0,0,0))
+                        # Center it as a best-effort guess if we don't know the offset
+                        new_canvas.paste(cutout, ((orig_w - cutout.width)//2, (orig_h - cutout.height)//2))
+                        cutout = new_canvas
+                
                 subject_rgb = cutout.convert("RGB")
                 alpha_mask = cutout.split()[3]
             else:
@@ -728,15 +726,15 @@ def process_single_image(
             subject_rgb = orig_img
             alpha_mask = Image.new("L", orig_img.size, 255)
 
-        # Enhance slightly (local only — no API calls that could shift content)
         subject_rgb = _enhance_subject(subject_rgb)
 
-        # Resize to exact target frame and composite onto bg color
+        # Scale to target frame size while preserving aspect ratio (it should already match)
         resized_rgb = subject_rgb.resize((frame_w, frame_h), Image.LANCZOS)
         resized_alpha = alpha_mask.resize((frame_w, frame_h), Image.LANCZOS)
+        
         frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
         frame.paste(resized_rgb, (0, 0), resized_alpha)
-        print(f"[pre_cropped] DONE — output={frame_w}×{frame_h}")
+        print(f"[pre_cropped] DONE - output={frame_w}x{frame_h}")
         return frame
 
     # ═══════════════════════════════════════════════════════════════════
