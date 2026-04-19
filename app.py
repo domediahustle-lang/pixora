@@ -461,8 +461,9 @@ def _center_subject_in_passport_frame(
     is_square = abs((frame_w / frame_h) - 1.0) < 0.05
     
     # Standard Passport: Head ~65%
-    # Square Visa (US/India): Head target 64%, Eyes target 36% from top
-    HEAD_RATIO = 0.64 if is_square else 0.65
+    # Square Visa (US): Target 68% head height (limit 50-69%)
+    # Eyes target 36% from top (limit 31-44% from top / 56-69% from bottom)
+    HEAD_RATIO = 0.68 if is_square else 0.65
     EYE_FROM_TOP = 0.36 if is_square else 0.38
 
     crop_h = head_h / HEAD_RATIO
@@ -471,15 +472,15 @@ def _center_subject_in_passport_frame(
     # ── 4. CHIN POSITION FAILSAFE ──
     chin_in_frame = (chin_y - crop_top) / crop_h
     if is_square:
-        if chin_in_frame > 0.88:
-            crop_h = (chin_y - crop_top) / 0.84
+        if chin_in_frame > 0.95:
+            crop_h = (chin_y - crop_top) / 0.90
     else:
         if chin_in_frame > 0.78:
             crop_h = (chin_y - crop_top) / 0.75
 
     # ── 5. CHEST/SHOULDER INCLUSION ──
-    # For Square Visa, include very little chest (0.2x head height)
-    chest_margin = 0.20 if is_square else 0.35
+    # For Square Visa, include very little chest (0.1x head height)
+    chest_margin = 0.10 if is_square else 0.35
     chest_y = chin_y + head_h * chest_margin
     crop_bottom = crop_top + crop_h
     if chest_y > crop_bottom - crop_h * 0.02:

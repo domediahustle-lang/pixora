@@ -2086,8 +2086,9 @@
 
     // ── 3. FRAMING PARAMETERS ──
     // Standard Passport: Head ~65% of frame, eyes at 38% from top
-    // Square Visa (US/India): Head 50-69% (target 64%), eyes at 56-69% from bottom (target 64% from bottom = 36% from top)
-    let HEAD_RATIO = isSquare ? 0.64 : 0.65;
+    // Square Visa (US): Target 68% head height (limit 50-69%)
+    // Eyes target 36% from top (limit 31-44% from top / 56-69% from bottom)
+    let HEAD_RATIO = isSquare ? 0.68 : 0.65;
     let EYE_FROM_TOP = isSquare ? 0.36 : 0.38;
 
     let cropH   = headH / HEAD_RATIO;
@@ -2096,9 +2097,9 @@
     // ── 4. CHIN POSITION FAILSAFE ──
     let chinInFrame = (chinY - cropTop) / cropH;
     if (isSquare) {
-      // For square, ensure chin is well above the bottom to avoid "full chest"
-      if (chinInFrame > 0.88) {
-        cropH = (chinY - cropTop) / 0.84;
+      // For square, ensure chin is near the bottom to keep face large
+      if (chinInFrame > 0.95) {
+        cropH = (chinY - cropTop) / 0.90;
       }
     } else {
       if (chinInFrame > 0.78) {
@@ -2107,12 +2108,11 @@
     }
 
     // ── 5. CHEST/SHOULDER INCLUSION ──
-    // For Square Visa, we want VERY LITTLE chest (just the collar/top of tie)
-    let chestMargin = isSquare ? 0.20 : 0.35;
+    // For Square Visa, we want MINIMAL chest (just the very top of shoulders)
+    let chestMargin = isSquare ? 0.10 : 0.35;
     let chestY = chinY + headH * chestMargin;
     let cropBottom = cropTop + cropH;
     
-    // Only expand if absolutely necessary for the chin
     if (chestY > cropBottom - cropH * 0.02) {
       const neededH = (chestY - cropTop) / 0.98;
       if (neededH > cropH) {
