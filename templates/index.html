@@ -2084,10 +2084,10 @@
 
     // ── 3. FRAMING PARAMETERS ──
     // Standard Passport: Head ~65% of frame, eyes at 38% from top
-    // Square Visa (US): Target 68% head height (limit 50-69%)
-    // Eyes target 36% from top (limit 31-44% from top / 56-69% from bottom)
-    let HEAD_RATIO = isSquare ? 0.68 : 0.65;
-    let EYE_FROM_TOP = isSquare ? 0.36 : 0.38;
+    // Square Visa (US): ABSOLUTE LIMITS (Head 69%, Eyes 31% from top)
+    // This minimizes chest visibility as much as legally possible.
+    let HEAD_RATIO = isSquare ? 0.69 : 0.65;
+    let EYE_FROM_TOP = isSquare ? 0.31 : 0.38;
 
     let cropH   = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;

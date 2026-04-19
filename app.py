@@ -460,11 +460,9 @@ def _center_subject_in_passport_frame(
     # ── 3. FRAMING PARAMETERS ──
     is_square = abs((frame_w / frame_h) - 1.0) < 0.05
     
-    # Standard Passport: Head ~65%
-    # Square Visa (US): Target 68% head height (limit 50-69%)
-    # Eyes target 36% from top (limit 31-44% from top / 56-69% from bottom)
-    HEAD_RATIO = 0.68 if is_square else 0.65
-    EYE_FROM_TOP = 0.36 if is_square else 0.38
+    # Square Visa (US): Absolute limit to minimize chest (Head 69%, Eyes 31% from top)
+    HEAD_RATIO = 0.69 if is_square else 0.65
+    EYE_FROM_TOP = 0.31 if is_square else 0.38
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
