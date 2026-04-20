@@ -2087,7 +2087,8 @@
     // Frame: 2×2 inches = 51×51mm
     // Head: 25–35mm = 50–69% of frame height
     // Eyes from bottom: 28–35mm → from top: 31.4–45.1%
-    const TARGET_HEAD_RATIO  = 0.62;  // center-high of 50-69% range
+    // At 50%: chin at ~66%, leaving ~34% for upper chest — ideal framing
+    const TARGET_HEAD_RATIO  = 0.50;  // shows head + upper chest
     const MIN_HEAD_RATIO     = 0.50;
     const MAX_HEAD_RATIO     = 0.69;
     const TARGET_EYE_TOP     = 0.375; // center of 31.4-45.1% range
@@ -2248,53 +2249,56 @@
   }
 
   /* Focus the cropper viewport on a specific crop region.
-     Clean approach: zoom → position canvas → set crop data.
-     Never calls setCropBoxData — lets CropperJS manage the crop box naturally. */
+     IMPORTANT: setData FIRST, then zoom/position to avoid race conditions.
+     Strips _bio metadata before passing to CropperJS. */
   function _focusOnCrop(cropData) {
     if (!activeCropper) return;
+    if (!cropData.width || !cropData.height) return;
+
+    // Clean cropData — remove _bio metadata that CropperJS doesn't understand
+    const cleanData = {
+      x: cropData.x,
+      y: cropData.y,
+      width: cropData.width,
+      height: cropData.height
+    };
 
     const imgData = activeCropper.getImageData();
     const contData = activeCropper.getContainerData();
-    if (!cropData.width || !cropData.height) return;
 
-    // Step 1: Calculate zoom so crop fills ~85% of container
-    // Use HEIGHT-based zoom (height is always face-driven).
-    // Using Math.min(zoomW, zoomH) over-shrinks for wide/square formats.
-    const zoomH = (contData.height * 0.85) / cropData.height;
-    const zoomW = (contData.width * 0.85) / cropData.width;
-    // Use height-based zoom, but cap if crop would overflow container width
-    const idealZoom = Math.min(zoomH, zoomW * 1.2);
-    const safeZoom = Math.max(Math.min(idealZoom, 3), 0.1);
+    // Step 1: Calculate the zoom level that makes the crop fill ~80% of container
+    const zoomH = (contData.height * 0.80) / cleanData.height;
+    const zoomW = (contData.width * 0.80) / cleanData.width;
+    const idealZoom = Math.min(zoomH, zoomW);
+    const safeZoom = Math.max(Math.min(idealZoom, 3), 0.08);
 
-    // Step 2: Apply zoom
+    // Step 2: Apply zoom FIRST
     activeCropper.zoomTo(safeZoom);
 
-    // Step 3: After zoom settles, position canvas so crop is centered, then set crop
+    // Step 3: Position canvas so crop area is centered in the container
+    const actualZoom = safeZoom;
+    const cropCenterX = cleanData.x + cleanData.width / 2;
+    const cropCenterY = cleanData.y + cleanData.height / 2;
+    const targetLeft = contData.width / 2 - cropCenterX * actualZoom;
+    const targetTop = contData.height / 2 - cropCenterY * actualZoom;
+    activeCropper.moveTo(targetLeft, targetTop);
+
+    // Step 4: Set crop data AFTER zoom/position are applied
+    // Use a single short timeout to let CropperJS process zoom+move
     setTimeout(() => {
-      const canvas = activeCropper.getCanvasData();
-      const actualZoom = canvas.width / imgData.naturalWidth;
+      activeCropper.setData(cleanData);
 
-      // Calculate canvas position that centers the crop in the container
-      const cropCenterX = cropData.x + cropData.width / 2;
-      const cropCenterY = cropData.y + cropData.height / 2;
-      const targetLeft = contData.width / 2 - cropCenterX * actualZoom;
-      const targetTop = contData.height / 2 - cropCenterY * actualZoom;
+      // Update zoom UI
+      const z = activeCropper.getCanvasData().width / imgData.naturalWidth;
+      $('zoomSlider').value = z;
+      $('zoomVal').textContent = Math.round(z * 100) + '%';
 
-      // Move canvas to center the crop region
-      activeCropper.moveTo(targetLeft, targetTop);
-
-      // Step 4: Set crop data at the new zoom — crop box appears centered
+      // Re-apply setData once more to lock it in (CropperJS can drift after zoom)
       setTimeout(() => {
-        activeCropper.setData(cropData);
-
-        // Update zoom UI
-        $('zoomSlider').value = actualZoom;
-        $('zoomVal').textContent = Math.round(actualZoom * 100) + '%';
-
-        // Sync preview after everything settles
-        setTimeout(syncCropPreview, 150);
-      }, 120);
-    }, 180);
+        activeCropper.setData(cleanData);
+        syncCropPreview();
+      }, 80);
+    }, 60);
   }
 
   /* Default crop: cover the full image proportionally in the frame aspect ratio.
@@ -2406,7 +2410,8 @@
         minCropBoxHeight: 60,
         async ready() {
           zoomToFitImage();
-          _setFullImageCrop();
+          // NOTE: Do NOT call _setFullImageCrop() here — it overrides auto-adjust.
+          // Auto-adjust will set the correct biometric crop below.
 
           // Style ALL cropper layers to show bg color instead of checkerboard
           _updateCropperBgColor();
