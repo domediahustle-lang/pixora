@@ -2249,13 +2249,13 @@
   }
 
   /* Focus the cropper viewport on a specific crop region.
-     IMPORTANT: setData FIRST, then zoom/position to avoid race conditions.
-     Strips _bio metadata before passing to CropperJS. */
+     ROOT FIX: setData() does NOT work with viewMode:0.
+     Instead, we use setCropBoxData() with container (screen) coordinates. */
   function _focusOnCrop(cropData) {
     if (!activeCropper) return;
     if (!cropData.width || !cropData.height) return;
 
-    // Clean cropData — remove _bio metadata that CropperJS doesn't understand
+    // Clean cropData — remove _bio metadata
     const cleanData = {
       x: cropData.x,
       y: cropData.y,
@@ -2266,39 +2266,48 @@
     const imgData = activeCropper.getImageData();
     const contData = activeCropper.getContainerData();
 
-    // Step 1: Calculate the zoom level that makes the crop fill ~80% of container
+    // Step 1: Calculate zoom so the crop fills ~80% of container
     const zoomH = (contData.height * 0.80) / cleanData.height;
     const zoomW = (contData.width * 0.80) / cleanData.width;
-    const idealZoom = Math.min(zoomH, zoomW);
-    const safeZoom = Math.max(Math.min(idealZoom, 3), 0.08);
+    const safeZoom = Math.max(Math.min(Math.min(zoomH, zoomW), 3), 0.08);
 
-    // Step 2: Apply zoom FIRST
+    // Step 2: Apply zoom
     activeCropper.zoomTo(safeZoom);
 
-    // Step 3: Position canvas so crop area is centered in the container
-    const actualZoom = safeZoom;
+    // Step 3: Position canvas so crop area is centered
     const cropCenterX = cleanData.x + cleanData.width / 2;
     const cropCenterY = cleanData.y + cleanData.height / 2;
-    const targetLeft = contData.width / 2 - cropCenterX * actualZoom;
-    const targetTop = contData.height / 2 - cropCenterY * actualZoom;
+    const targetLeft = contData.width / 2 - cropCenterX * safeZoom;
+    const targetTop = contData.height / 2 - cropCenterY * safeZoom;
     activeCropper.moveTo(targetLeft, targetTop);
 
-    // Step 4: Set crop data AFTER zoom/position are applied
-    // Use a single short timeout to let CropperJS process zoom+move
+    // Step 4: Convert image coords → container coords and use setCropBoxData
+    // (setData does NOT work with viewMode: 0)
     setTimeout(() => {
-      activeCropper.setData(cleanData);
+      const canvasData = activeCropper.getCanvasData();
+      const scaleX = canvasData.width / imgData.naturalWidth;
+      const scaleY = canvasData.height / imgData.naturalHeight;
+
+      // Map crop from image space to screen space
+      const boxLeft   = canvasData.left + cleanData.x * scaleX;
+      const boxTop    = canvasData.top + cleanData.y * scaleY;
+      const boxWidth  = cleanData.width * scaleX;
+      const boxHeight = cleanData.height * scaleY;
+
+      activeCropper.setCropBoxData({
+        left:   boxLeft,
+        top:    boxTop,
+        width:  boxWidth,
+        height: boxHeight
+      });
 
       // Update zoom UI
-      const z = activeCropper.getCanvasData().width / imgData.naturalWidth;
-      $('zoomSlider').value = z;
-      $('zoomVal').textContent = Math.round(z * 100) + '%';
+      $('zoomSlider').value = scaleX;
+      $('zoomVal').textContent = Math.round(scaleX * 100) + '%';
 
-      // Re-apply setData once more to lock it in (CropperJS can drift after zoom)
-      setTimeout(() => {
-        activeCropper.setData(cleanData);
-        syncCropPreview();
-      }, 80);
-    }, 60);
+      // Final sync after crop box settles
+      setTimeout(syncCropPreview, 100);
+    }, 80);
   }
 
   /* Default crop: cover the full image proportionally in the frame aspect ratio.
