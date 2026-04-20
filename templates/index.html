@@ -2145,9 +2145,21 @@
     let finalW = Math.max(cropW, 40);
     let finalH = Math.max(cropH, 40);
 
-    // Safety: prevent extreme off-canvas crops
-    if (finalX < -finalW * 0.5) finalX = -finalW * 0.5;
-    if (finalX > iW - finalW * 0.5) finalX = iW - finalW * 0.5;
+    // ── 8. HORIZONTAL CLAMPING — keep crop inside image bounds ──
+    // This prevents bg-color fill on the sides (face must stay centered)
+    if (finalW <= iW) {
+      // Crop fits within image — clamp to edges
+      if (finalX < 0) finalX = 0;
+      if (finalX + finalW > iW) finalX = iW - finalW;
+    } else {
+      // Crop wider than image — center image within crop
+      finalX = (iW - finalW) / 2;
+    }
+
+    // ── 9. VERTICAL BOUNDS — keep crop reasonable ──
+    // Allow some negative Y (crown clearance) but not extreme
+    if (finalY < -finalH * 0.15) finalY = -finalH * 0.15;
+    if (finalY + finalH > iH + finalH * 0.15) finalY = iH - finalH * 0.85;
 
     // Compute final biometric stats
     actualHeadRatio = headH / finalH;

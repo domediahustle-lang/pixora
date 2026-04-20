@@ -82,11 +82,21 @@ elif actualRatio < MIN_HEAD_RATIO:
 cropW = cropH * 1.0
 cropLeft = faceCX - cropW / 2
 
-finalX = max(cropLeft, -cropW * 0.5)
+finalX = cropLeft
 finalY = cropTop
 finalW = max(cropW, 40)
 finalH = max(cropH, 40)
-if finalX > iW - finalW * 0.5: finalX = iW - finalW * 0.5
+
+# Horizontal clamping — keep crop inside image bounds
+if finalW <= iW:
+    if finalX < 0: finalX = 0
+    if finalX + finalW > iW: finalX = iW - finalW
+else:
+    finalX = (iW - finalW) / 2
+
+# Vertical bounds — limit off-canvas
+if finalY < -finalH * 0.15: finalY = -finalH * 0.15
+if finalY + finalH > iH + finalH * 0.15: finalY = iH - finalH * 0.85
 
 actualRatio = headH / finalH
 eyeFromTop = (eyeY - finalY) / finalH

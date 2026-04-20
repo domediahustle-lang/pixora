@@ -532,6 +532,14 @@ def _center_subject_in_passport_frame(
     paste_x = int(frame_w / 2.0 - face_cx * scale)
     paste_y = int(-crop_top * scale)
 
+    # Horizontal clamping — keep subject within frame bounds
+    # Prevent face from being pushed to one side with bg-fill on the other
+    max_overshoot = int(frame_w * 0.05)  # allow at most 5% bg-fill per side
+    if paste_x > max_overshoot:
+        paste_x = max_overshoot
+    if paste_x + new_w < frame_w - max_overshoot:
+        paste_x = frame_w - max_overshoot - new_w
+
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
 
