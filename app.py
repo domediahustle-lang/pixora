@@ -480,7 +480,7 @@ def _center_subject_in_passport_frame(
     # Head: 25–35mm = 50–69% of frame height
     # Eyes from bottom: 28–35mm → from top: 31.4–45.1%
     # At 50%: chin at ~66%, leaving ~34% for upper chest — ideal framing
-    TARGET_HEAD_RATIO = 0.50  # shows head + upper chest
+    TARGET_HEAD_RATIO = 0.62  # matches US passport reference
     MIN_HEAD_RATIO    = 0.50
     MAX_HEAD_RATIO    = 0.69
     TARGET_EYE_TOP    = 0.375
