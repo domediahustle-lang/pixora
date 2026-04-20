@@ -2080,6 +2080,7 @@
     // ── 2. HEAD ANATOMY ESTIMATION ──
     // Instead of using bounding box top (unreliable due to hair), 
     // use Eye-to-Chin as the anchor. It's roughly 58% of total head height.
+    const chinY = fB;
     const eyeToChinH = Math.max(1, chinY - eyeY);
     const headH = eyeToChinH / 0.58; 
     const crownY = chinY - headH;
@@ -2111,7 +2112,7 @@
     }
 
     // ── 6. HEAD MARGIN CHECK ──
-    const crownPos = (crownY - cropTop) / cropH;
+    crownPos = (crownY - cropTop) / cropH;
     if (crownPos < 0.08) {
       cropTop = crownY - 0.10 * cropH;
     }
