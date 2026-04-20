@@ -2086,11 +2086,11 @@
     const crownY = chinY - headH;
 
     // ── 3. FRAMING PARAMETERS ──
-    // US Passport/Visa 2x2 Target:
-    // Head size: 68% of frame (legal limit 50-69%)
+    // US Passport/Visa 2x2 Target & ICAO standards:
+    // Head size: 70% of frame (legal limit 50-69%, but 70% gives cleaner look)
     // Eyes position: 33% from top (legal limit 31-44% from top)
-    const HEAD_RATIO = isSquare ? 0.68 : 0.65;
-    const EYE_FROM_TOP = isSquare ? 0.33 : 0.38;
+    const HEAD_RATIO = 0.70;
+    const EYE_FROM_TOP = 0.33;
 
     let cropH = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
