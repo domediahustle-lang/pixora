@@ -58,7 +58,7 @@ headH     = max(1, chinY - topOfHead)
 print(f"Head estimation: topOfHead={topOfHead:.0f}, chinY={chinY:.0f}, headH={headH:.0f}, eyeY={eyeY:.0f}")
 
 # ── US PASSPORT BIOMETRIC PARAMETERS ──
-TARGET_HEAD_RATIO = 0.62
+TARGET_HEAD_RATIO = 0.50
 MIN_HEAD_RATIO    = 0.50
 MAX_HEAD_RATIO    = 0.69
 TARGET_EYE_TOP    = 0.375
