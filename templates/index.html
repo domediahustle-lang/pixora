@@ -2266,13 +2266,24 @@
      fills the crop box at the correct biometric proportions. */
   function _focusOnCrop(cropData) {
     if (!activeCropper) return;
-    if (!cropData._bio) return;
+    if (!cropData._bio) {
+      console.warn('_focusOnCrop: no _bio data, skipping');
+      return;
+    }
 
     const bio = cropData._bio;
     const imgData = activeCropper.getImageData();
     const cropBox = activeCropper.getCropBoxData();
 
-    if (!cropBox.width || !cropBox.height || !bio.headH) return;
+    console.log('🎯 _focusOnCrop START');
+    console.log('  bio:', JSON.stringify({headH: bio.headH, eyeY: bio.eyeY, faceCX: bio.faceCX, headRatio: bio.headRatio, eyeFromTop: bio.eyeFromTop}));
+    console.log('  imgData:', imgData.naturalWidth + 'x' + imgData.naturalHeight);
+    console.log('  cropBox:', JSON.stringify({left: cropBox.left?.toFixed(0), top: cropBox.top?.toFixed(0), width: cropBox.width?.toFixed(0), height: cropBox.height?.toFixed(0)}));
+
+    if (!cropBox.width || !cropBox.height || !bio.headH) {
+      console.warn('  ABORT: cropBox or headH is zero');
+      return;
+    }
 
     // ── Calculate zoom so headH fills the target ratio of crop box ──
     const targetHeadRatio = bio.headRatio || 0.62;
@@ -2280,12 +2291,16 @@
     const requiredZoom = targetHeadRatio * cropBox.height / bio.headH;
     const safeZoom = Math.max(Math.min(requiredZoom, 5), 0.1);
 
+    console.log('  targetHeadRatio:', targetHeadRatio.toFixed(3), 'targetEyeTop:', targetEyeTop.toFixed(3));
+    console.log('  requiredZoom:', requiredZoom.toFixed(3), 'safeZoom:', safeZoom.toFixed(3));
+
     // ── Apply zoom ──
     activeCropper.zoomTo(safeZoom);
 
     // ── Position image so face is centered in crop box ──
     setTimeout(() => {
       const cb = activeCropper.getCropBoxData();
+      console.log('  cropBox after zoom:', JSON.stringify({left: cb.left?.toFixed(0), top: cb.top?.toFixed(0), width: cb.width?.toFixed(0), height: cb.height?.toFixed(0)}));
 
       // Vertical: eyes at targetEyeTop from top of crop box
       const newTop = cb.top + targetEyeTop * cb.height - bio.eyeY * safeZoom;
@@ -2293,12 +2308,14 @@
       // Horizontal: face center aligned with crop box center
       const newLeft = cb.left + cb.width / 2 - bio.faceCX * safeZoom;
 
+      console.log('  moveTo:', newLeft.toFixed(0), newTop.toFixed(0));
       activeCropper.moveTo(newLeft, newTop);
 
       // Update zoom UI
       $('zoomSlider').value = safeZoom;
       $('zoomVal').textContent = Math.round(safeZoom * 100) + '%';
 
+      console.log('🎯 _focusOnCrop DONE');
       setTimeout(syncCropPreview, 100);
     }, 150);
   }
