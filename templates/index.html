@@ -2087,31 +2087,31 @@
 
     // ── 3. FRAMING PARAMETERS ──
     // US Passport/Visa 2x2 Target & ICAO standards:
-    // Head size: 80% of frame (tighter crop to minimize chest)
-    // Eyes position: 31% from top
-    const HEAD_RATIO = 0.80;
-    const EYE_FROM_TOP = 0.31;
+    // Head size: 68% of frame (Legal maximum for US Passport is 69%)
+    // Eyes position: 35% from top (Standard range is 31% - 45%)
+    const HEAD_RATIO = 0.68;
+    const EYE_FROM_TOP = 0.35;
 
     let cropH = headH / HEAD_RATIO;
     let cropTop = eyeY - EYE_FROM_TOP * cropH;
 
     // ── 4. CHIN POSITION FAILSAFE ──
     let chinInFrame = (chinY - cropTop) / cropH;
-    if (chinInFrame > 0.92) {
-        cropH = (chinY - cropTop) / 0.90;
+    if (chinInFrame > 0.90) {
+        cropH = (chinY - cropTop) / 0.88;
         cropTop = eyeY - EYE_FROM_TOP * cropH;
     }
 
     // ── 5. CROWN MARGIN FAILSAFE ──
     let crownPos = (crownY - cropTop) / cropH;
-    if (crownPos < 0.02) {
-        cropTop = crownY - 0.03 * cropH;
+    if (crownPos < 0.03) {
+        cropTop = crownY - 0.04 * cropH;
     }
 
     // ── 6. HEAD MARGIN CHECK ──
     crownPos = (crownY - cropTop) / cropH;
-    if (crownPos < 0.04) {
-      cropTop = crownY - 0.05 * cropH;
+    if (crownPos < 0.06) {
+      cropTop = crownY - 0.08 * cropH;
     }
 
     // ── 7. FIT INTO ASPECT RATIO ──
