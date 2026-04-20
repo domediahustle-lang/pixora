@@ -465,10 +465,10 @@ def _center_subject_in_passport_frame(
 
     # ── 4. FRAMING PARAMETERS ──
     # US Passport/Visa 2x2 Target & ICAO standards:
-    # Head size: 70% of frame (legal limit 50-69%, but 70% gives cleaner look)
-    # Eyes position: 33% from top (legal limit 31-44% from top)
-    HEAD_RATIO = 0.70
-    EYE_FROM_TOP = 0.33
+    # Head size: 80% of frame (tighter crop to minimize chest)
+    # Eyes position: 31% from top
+    HEAD_RATIO = 0.80
+    EYE_FROM_TOP = 0.31
 
     crop_h = head_h / HEAD_RATIO
     crop_top = eye_y - EYE_FROM_TOP * crop_h
