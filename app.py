@@ -412,8 +412,9 @@ def _center_subject_in_passport_frame(
     face_data: list | None = None,
 ) -> Image.Image:
     """
-    ICAO 9303 compliant passport framing engine.
-    Supports both standard (Passport) and square (Visa) formats.
+    ICAO 9303 / US Passport compliant framing engine.
+    Scale-first pipeline: calculates scale to achieve target head ratio,
+    then composites onto frame. No enhancement filters applied.
     """
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
@@ -442,7 +443,6 @@ def _center_subject_in_passport_frame(
             f_left = fb.get("left", x0)
             f_w    = fb.get("width", bw * 0.5)
             f_h    = fb.get("height", bh * 0.35)
-            crown_y = f_top - f_h * 0.25
 
             le = lm.get("left_eye", {})
             re = lm.get("right_eye", {})
@@ -455,42 +455,70 @@ def _center_subject_in_passport_frame(
             ch = lm.get("chin", {})
             chin_y = ch.get("y", f_top + f_h)
 
+            # Head height estimation with anatomical margins
+            # bbox top ≈ forehead, add 22% for hair/crown
+            crown_y = f_top - f_h * 0.22
+            # bbox bottom ≈ jawline, add 10% for chin
+            chin_y_adj = (f_top + f_h) + f_h * 0.10
+            # Use adjusted chin if landmark chin is not available
+            if not ch:
+                chin_y = chin_y_adj
+
     head_h = max(1, chin_y - crown_y)
-    
-    # ── 3. HEAD ANATOMY ESTIMATION ──
-    # Eye-to-Chin is the most stable metric for head height (approx 58%)
+
+    # ── 3. EYE-BASED HEAD ESTIMATION (fallback refinement) ──
+    # If we have eye position, refine using anatomical proportions
     eye_to_chin_h = max(1, chin_y - eye_y)
-    head_h = eye_to_chin_h / 0.58
-    crown_y = chin_y - head_h
+    # Use bbox-based head_h if face_data provided anatomical margins
+    # Otherwise, estimate from eye-to-chin
+    if not face_data or len(face_data) == 0:
+        head_h = eye_to_chin_h / 0.42  # eyes ~42% down from crown
+        crown_y = chin_y - head_h
 
-    # ── 4. FRAMING PARAMETERS ──
-    # US Passport/Visa 2x2 Target & ICAO standards:
-    # Head size: 68% of frame (Legal maximum for US Passport is 69%)
-    # Eyes position: 35% from top (Standard range is 31% - 45%)
-    HEAD_RATIO = 0.68
-    EYE_FROM_TOP = 0.35
+    # ── 4. US PASSPORT BIOMETRIC PARAMETERS ──
+    # Frame: 2×2 inches = 51×51mm
+    # Head: 25–35mm = 50–69% of frame height
+    # Eyes from bottom: 28–35mm → from top: 31.4–45.1%
+    TARGET_HEAD_RATIO = 0.62
+    MIN_HEAD_RATIO    = 0.50
+    MAX_HEAD_RATIO    = 0.69
+    TARGET_EYE_TOP    = 0.375
+    MIN_EYE_TOP       = 0.314
+    MAX_EYE_TOP       = 0.451
 
-    crop_h = head_h / HEAD_RATIO
-    crop_top = eye_y - EYE_FROM_TOP * crop_h
+    # ── 5. SCALE-FIRST: Calculate crop to achieve target head ratio ──
+    crop_h = head_h / TARGET_HEAD_RATIO
+    crop_top = eye_y - TARGET_EYE_TOP * crop_h
 
-    # ── 5. FAILSAFES ──
-    # Chin position
-    chin_in_frame = (chin_y - crop_top) / crop_h
-    if (chin_y - crop_top) / crop_h > 0.90:
-        crop_h = (chin_y - crop_top) / 0.88
-        crop_top = eye_y - EYE_FROM_TOP * crop_h
+    # ── 6. STRICT BOUNDS VALIDATION ──
+    # 6a. Crown margin (≥ 3%)
+    crown_from_top = (crown_y - crop_top) / crop_h
+    if crown_from_top < 0.03:
+        crop_top = crown_y - 0.03 * crop_h
 
-    # Crown margin
-    crown_pos = (crown_y - crop_top) / crop_h
-    if crown_pos < 0.05:
-        crop_top = crown_y - 0.06 * crop_h
-        if (chin_y - crop_top) / crop_h > 0.90:
-            crop_h = (chin_y - crop_top) / 0.86
+    # 6b. Chin in frame (≤ 88%)
+    chin_from_top = (chin_y - crop_top) / crop_h
+    if chin_from_top > 0.88:
+        needed = (chin_y - crop_top) / 0.85
+        if head_h / needed >= MIN_HEAD_RATIO:
+            crop_h = needed
+            crop_top = eye_y - TARGET_EYE_TOP * crop_h
 
-    # ── 6. HEAD MARGIN CHECK ──
-    crown_pos = (crown_y - crop_top) / crop_h
-    if crown_pos < 0.08:
-        crop_top = crown_y - 0.10 * crop_h
+    # 6c. Eye position validation
+    eye_from_top = (eye_y - crop_top) / crop_h
+    if eye_from_top < MIN_EYE_TOP:
+        crop_top = eye_y - MIN_EYE_TOP * crop_h
+    elif eye_from_top > MAX_EYE_TOP:
+        crop_top = eye_y - MAX_EYE_TOP * crop_h
+
+    # 6d. Head ratio clamp — NEVER outside 50-69%
+    actual_ratio = head_h / crop_h
+    if actual_ratio > MAX_HEAD_RATIO:
+        crop_h = head_h / MAX_HEAD_RATIO
+        crop_top = eye_y - TARGET_EYE_TOP * crop_h
+    elif actual_ratio < MIN_HEAD_RATIO:
+        crop_h = head_h / MIN_HEAD_RATIO
+        crop_top = eye_y - TARGET_EYE_TOP * crop_h
 
     # ── 7. SCALE & COMPOSITE ──
     scale = frame_h / crop_h
@@ -505,6 +533,9 @@ def _center_subject_in_passport_frame(
 
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
+
+    actual_ratio = head_h / crop_h
+    print(f"[framing] headH={head_h:.0f} cropH={crop_h:.0f} ratio={actual_ratio*100:.1f}% eyeTop={((eye_y-crop_top)/crop_h)*100:.1f}%")
 
     return frame
 
@@ -726,8 +757,7 @@ def process_single_image(
             subject_rgb = orig_img
             alpha_mask = Image.new("L", orig_img.size, 255)
 
-        subject_rgb = _enhance_subject(subject_rgb)
-
+        # No enhancement filters applied — preserving original image quality
         # Scale to target frame size while preserving aspect ratio (it should already match)
         resized_rgb = subject_rgb.resize((frame_w, frame_h), Image.LANCZOS)
         resized_alpha = alpha_mask.resize((frame_w, frame_h), Image.LANCZOS)

@@ -1453,13 +1453,14 @@
       </div>
       <img id="previewImg" class="preview-photo" src="" alt="Photo preview" style="display:none"/>
 
-      <!-- Frame guide -->
+      <!-- Frame guide (biometric-driven) -->
       <div class="frame-guide" id="frameGuide" style="display:none">
         <svg id="guideSvg" viewBox="0 0 200 200" preserveAspectRatio="none" style="width:100%; height:100%">
-          <!-- Head Oval: 60% height, centered horizontally, eyes at 38% from top -->
-          <ellipse cx="100" cy="85" rx="50" ry="65" stroke="rgba(255,255,255,.4)" stroke-width="1.5" stroke-dasharray="6 4" fill="none"/>
-          <line x1="100" y1="0" x2="100" y2="200" stroke="rgba(255,255,255,.2)" stroke-width="1" stroke-dasharray="4 6"/>
-          <line x1="50" y1="76" x2="150" y2="76" stroke="rgba(255,255,255,.3)" stroke-width="1" stroke-dasharray="2 2"/>
+          <ellipse id="guideOval" cx="100" cy="80" rx="48" ry="60" stroke="rgba(255,255,255,.45)" stroke-width="1.5" stroke-dasharray="6 4" fill="none"/>
+          <line id="guideCenterV" x1="100" y1="0" x2="100" y2="200" stroke="rgba(255,255,255,.15)" stroke-width="1" stroke-dasharray="4 6"/>
+          <line id="guideEyeLine" x1="30" y1="75" x2="170" y2="75" stroke="rgba(100,200,255,.4)" stroke-width="1" stroke-dasharray="3 3"/>
+          <line id="guideChinLine" x1="40" y1="140" x2="160" y2="140" stroke="rgba(255,180,100,.3)" stroke-width="0.8" stroke-dasharray="2 3"/>
+          <line id="guideCrownLine" x1="40" y1="20" x2="160" y2="20" stroke="rgba(255,180,100,.3)" stroke-width="0.8" stroke-dasharray="2 3"/>
         </svg>
       </div>
     </div>
@@ -2060,13 +2061,11 @@
   function _calcPassportCrop(det, frameAR) {
     const { fL, fT, fR, fB, iW, iH, landmarks } = det;
     const faceH  = fB - fT;
+    const faceW  = fR - fL;
     let faceCX = (fL + fR) / 2;
     const inputType = _classifyInputType(det);
-    
-    // Determine if we are doing a square (Visa) or standard (Passport) crop
-    const isSquare = Math.abs(frameAR - 1.0) < 0.05;
-    
-    console.log(`📐 Input: type=${inputType}, face=[${Math.round(fL)},${Math.round(fT)},${Math.round(fR)},${Math.round(fB)}], faceH=${Math.round(faceH)}, image=${iW}×${iH}, ratio=${(faceH/iH*100).toFixed(0)}%, frameAR=${frameAR.toFixed(2)}, isSquare=${isSquare}`);
+
+    console.log(`📐 Input: type=${inputType}, face=[${Math.round(fL)},${Math.round(fT)},${Math.round(fR)},${Math.round(fB)}], faceH=${Math.round(faceH)}, image=${iW}×${iH}, ratio=${(faceH/iH*100).toFixed(0)}%, frameAR=${frameAR.toFixed(2)}`);
 
     // ── 1. EYE LEVEL & HORIZONTAL CENTER ──
     let eyeY;
@@ -2077,66 +2076,96 @@
       eyeY = fT + faceH * 0.38;
     }
 
-    // ── 2. HEAD ANATOMY ESTIMATION ──
-    // Instead of using bounding box top (unreliable due to hair), 
-    // use Eye-to-Chin as the anchor. It's roughly 58% of total head height.
-    const chinY = fB;
-    const eyeToChinH = Math.max(1, chinY - eyeY);
-    const headH = eyeToChinH / 0.58; 
-    const crownY = chinY - headH;
+    // ── 2. HEAD HEIGHT ESTIMATION (crown including hair → chin) ──
+    // BlazeFace bbox: fT ≈ forehead/hairline, fB ≈ jawline
+    // Add anatomical margins for hair above and chin below jawline
+    const topOfHead = fT - faceH * 0.22;   // hair/crown above bbox top
+    const chinY     = fB + faceH * 0.10;   // chin below jawline
+    const headH     = Math.max(1, chinY - topOfHead); // full head height
 
-    // ── 3. FRAMING PARAMETERS ──
-    // US Passport/Visa 2x2 Target & ICAO standards:
-    // Head size: 68% of frame (Legal maximum for US Passport is 69%)
-    // Eyes position: 35% from top (Standard range is 31% - 45%)
-    const HEAD_RATIO = 0.68;
-    const EYE_FROM_TOP = 0.35;
+    // ── 3. US PASSPORT BIOMETRIC PARAMETERS ──
+    // Frame: 2×2 inches = 51×51mm
+    // Head: 25–35mm = 50–69% of frame height
+    // Eyes from bottom: 28–35mm → from top: 31.4–45.1%
+    const TARGET_HEAD_RATIO  = 0.62;  // center-high of 50-69% range
+    const MIN_HEAD_RATIO     = 0.50;
+    const MAX_HEAD_RATIO     = 0.69;
+    const TARGET_EYE_TOP     = 0.375; // center of 31.4-45.1% range
+    const MIN_EYE_TOP        = 0.314;
+    const MAX_EYE_TOP        = 0.451;
 
-    let cropH = headH / HEAD_RATIO;
-    let cropTop = eyeY - EYE_FROM_TOP * cropH;
+    // ── 4. SCALE-FIRST: Calculate crop to achieve target head ratio ──
+    let cropH   = headH / TARGET_HEAD_RATIO;
+    let cropTop = eyeY - TARGET_EYE_TOP * cropH;
 
-    // ── 4. CHIN POSITION FAILSAFE ──
-    let chinInFrame = (chinY - cropTop) / cropH;
-    if (chinInFrame > 0.90) {
-        cropH = (chinY - cropTop) / 0.88;
-        cropTop = eyeY - EYE_FROM_TOP * cropH;
+    // ── 5. STRICT BOUNDS VALIDATION ──
+    // 5a. Ensure crown is inside frame with small margin (≥ 3%)
+    let crownFromTop = (topOfHead - cropTop) / cropH;
+    if (crownFromTop < 0.03) {
+      cropTop = topOfHead - 0.03 * cropH;
     }
 
-    // ── 5. CROWN MARGIN FAILSAFE ──
-    let crownPos = (crownY - cropTop) / cropH;
-    if (crownPos < 0.03) {
-        cropTop = crownY - 0.04 * cropH;
+    // 5b. Ensure chin is inside frame (chin at most 88% from top)
+    let chinFromTop = (chinY - cropTop) / cropH;
+    if (chinFromTop > 0.88) {
+      // Expand crop height minimally to fit chin, but respect MAX head ratio
+      const neededCropH = (chinY - cropTop) / 0.85;
+      if (headH / neededCropH >= MIN_HEAD_RATIO) {
+        cropH = neededCropH;
+        cropTop = eyeY - TARGET_EYE_TOP * cropH;
+      }
     }
 
-    // ── 6. HEAD MARGIN CHECK ──
-    crownPos = (crownY - cropTop) / cropH;
-    if (crownPos < 0.06) {
-      cropTop = crownY - 0.08 * cropH;
+    // 5c. Validate eye position is within legal range
+    let eyeFromTop = (eyeY - cropTop) / cropH;
+    if (eyeFromTop < MIN_EYE_TOP) {
+      cropTop = eyeY - MIN_EYE_TOP * cropH;
+    } else if (eyeFromTop > MAX_EYE_TOP) {
+      cropTop = eyeY - MAX_EYE_TOP * cropH;
     }
 
-    // ── 7. FIT INTO ASPECT RATIO ──
+    // 5d. Final head ratio clamp — NEVER go outside 50-69%
+    let actualHeadRatio = headH / cropH;
+    if (actualHeadRatio > MAX_HEAD_RATIO) {
+      cropH = headH / MAX_HEAD_RATIO;
+      cropTop = eyeY - TARGET_EYE_TOP * cropH;
+    } else if (actualHeadRatio < MIN_HEAD_RATIO) {
+      cropH = headH / MIN_HEAD_RATIO;
+      cropTop = eyeY - TARGET_EYE_TOP * cropH;
+    }
+
+    // ── 6. FIT INTO ASPECT RATIO ──
     const cropW    = cropH * frameAR;
     const cropLeft = faceCX - cropW / 2;
 
-    // ── 8. FINAL COORDINATES ──
-    // IMPORTANT: Remove clamping to allow box to go outside image (ViewMode 0 will pad with white)
-    // This prevents the "Full Chest" issue when there is not enough space above the head.
+    // ── 7. FINAL COORDINATES ──
     let finalX = cropLeft;
     let finalY = cropTop;
     let finalW = Math.max(cropW, 40);
     let finalH = Math.max(cropH, 40);
-    
-    // Safety: prevent extreme off-canvas crops unless necessary
+
+    // Safety: prevent extreme off-canvas crops
     if (finalX < -finalW * 0.5) finalX = -finalW * 0.5;
     if (finalX > iW - finalW * 0.5) finalX = iW - finalW * 0.5;
 
+    // Compute final biometric stats
+    actualHeadRatio = headH / finalH;
+    eyeFromTop = (eyeY - finalY) / finalH;
+
+    console.log(`📐 BIOMETRIC: headH=${Math.round(headH)}, cropH=${Math.round(finalH)}, headRatio=${(actualHeadRatio*100).toFixed(1)}%, eyeFromTop=${(eyeFromTop*100).toFixed(1)}%`);
     console.log(`📐 FINAL CROP: x=${Math.round(finalX)} y=${Math.round(finalY)} w=${Math.round(finalW)} h=${Math.round(finalH)}`);
 
     return {
       x: finalX,
       y: finalY,
       width:  finalW,
-      height: finalH
+      height: finalH,
+      // Biometric metadata for guide overlay sync
+      _bio: {
+        topOfHead, chinY, eyeY, headH, faceCX,
+        headRatio: actualHeadRatio,
+        eyeFromTop: eyeFromTop
+      }
     };
   }
 
@@ -2322,10 +2351,16 @@
           ? '📸 Close-up detected → Expanded to show neck & shoulders'
           : '👤 Portrait detected → Passport framing applied';
         const cropData = _calcPassportCrop(det, state.frameW / state.frameH);
+        // Sync guide overlay with biometric data
+        if (cropData._bio) _syncGuideOverlay(cropData._bio);
         // Apply background color and focus the viewport on the calculated crop
         _updateCropperBgColor();
         _focusOnCrop(cropData);
-        if (!silent) showToast(`✅ ${typeLabel}`, 'success');
+        if (!silent) {
+          const bio = cropData._bio;
+          const ratioStr = bio ? `Head ${(bio.headRatio*100).toFixed(0)}% | Eyes ${(bio.eyeFromTop*100).toFixed(0)}% from top` : '';
+          showToast(`✅ ${typeLabel}\n${ratioStr}`, 'success');
+        }
       }
     } catch(e) {
       console.error('Auto-adjust:', e);
@@ -2405,6 +2440,54 @@
     img.src = photo.url;
     // If image is already cached/loaded, trigger onload manually
     if (img.complete) img.dispatchEvent(new Event('load'));
+  }
+
+  /* Sync guide overlay with biometric data from _calcPassportCrop.
+     Positions the oval, eye line, chin line, crown line in the SVG
+     using the same metrics that drive the final crop. */
+  function _syncGuideOverlay(bio) {
+    if (!bio) return;
+    const svgW = 200, svgH = 200; // SVG viewBox dimensions
+
+    // Convert biometric positions to SVG coordinates (0-200 range)
+    // bio.eyeFromTop = fraction of crop height where eyes are
+    // bio.headRatio  = fraction of crop height occupied by head
+    const eyeLineY   = bio.eyeFromTop * svgH;
+
+    // Head occupies headRatio of frame, centered on biometric anchors
+    // Crown and chin positions relative to crop
+    const headInSvg  = bio.headRatio * svgH;
+    const crownLineY = eyeLineY - headInSvg * 0.42; // eyes ~42% down from crown
+    const chinLineY  = crownLineY + headInSvg;
+
+    // Oval: centered on head, rx ~24% of svgW, ry = half head height
+    const ovalCY = (crownLineY + chinLineY) / 2;
+    const ovalRY = headInSvg / 2;
+    const ovalRX = ovalRY * 0.72; // typical head width/height ratio
+
+    // Update SVG elements
+    const oval = document.getElementById('guideOval');
+    if (oval) {
+      oval.setAttribute('cy', ovalCY.toFixed(1));
+      oval.setAttribute('ry', ovalRY.toFixed(1));
+      oval.setAttribute('rx', ovalRX.toFixed(1));
+    }
+    const eyeLine = document.getElementById('guideEyeLine');
+    if (eyeLine) {
+      eyeLine.setAttribute('y1', eyeLineY.toFixed(1));
+      eyeLine.setAttribute('y2', eyeLineY.toFixed(1));
+    }
+    const chinLine = document.getElementById('guideChinLine');
+    if (chinLine) {
+      chinLine.setAttribute('y1', chinLineY.toFixed(1));
+      chinLine.setAttribute('y2', chinLineY.toFixed(1));
+    }
+    const crownLine = document.getElementById('guideCrownLine');
+    if (crownLine) {
+      crownLine.setAttribute('y1', crownLineY.toFixed(1));
+      crownLine.setAttribute('y2', crownLineY.toFixed(1));
+    }
+    console.log(`📐 Guide synced: crown=${crownLineY.toFixed(0)} eye=${eyeLineY.toFixed(0)} chin=${chinLineY.toFixed(0)} headRatio=${(bio.headRatio*100).toFixed(0)}%`);
   }
 
   // Crop controls
