@@ -58,15 +58,15 @@ def calc_passport_crop(det, frameAR):
     eyeY = det.get('eyeY', fT + faceH * 0.38)
     
     # Head height estimation
-    topOfHead = fT - faceH * 0.22
-    chinY = fB + faceH * 0.10
+    topOfHead = fT - faceH * 0.15
+    chinY = fB + faceH * 0.05
     headH = max(1, chinY - topOfHead)
     
     # US Passport biometric parameters
-    TARGET_HEAD_RATIO = 0.62
+    TARGET_HEAD_RATIO = 0.68
     MIN_HEAD_RATIO = 0.50
     MAX_HEAD_RATIO = 0.69
-    TARGET_EYE_TOP = 0.375
+    TARGET_EYE_TOP = 0.35
     MIN_EYE_TOP = 0.314
     MAX_EYE_TOP = 0.451
     
@@ -175,7 +175,7 @@ def create_comparison(img_path, output_prefix):
     crop = calc_passport_crop(det, 1.0)
     
     print(f"Crop region: x={crop['x']:.0f} y={crop['y']:.0f} w={crop['width']:.0f} h={crop['height']:.0f}")
-    print(f"Head ratio: {crop['headRatio']*100:.1f}% (target 62%, legal 50-69%)")
+    print(f"Head ratio: {crop['headRatio']*100:.1f}% (target 68%, legal 50-69%)")
     print(f"Eye position: {crop['eyeFromTop']*100:.1f}% from top (legal 31.4-45.1%)")
     
     # Render passport frame
