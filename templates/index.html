@@ -2261,9 +2261,8 @@
   }
 
   /* Focus the cropper on the biometric crop region.
-     Uses setData() to define the crop in IMAGE coordinates, then zooms
-     so the crop region fills the viewport. This is reliable with viewMode:0
-     because setData() operates in image-space, not screen-space. */
+     Strategy: zoom + moveTo so the crop region is centered in the viewport.
+     moveTo() positions the canvas (image) absolutely in the container. */
   function _focusOnCrop(cropData) {
     if (!activeCropper) return;
     if (!cropData._bio) {
@@ -2276,64 +2275,52 @@
     const contData = activeCropper.getContainerData();
 
     console.log('🎯 _focusOnCrop START');
-    console.log('  bio:', JSON.stringify({headH: Math.round(bio.headH), eyeY: Math.round(bio.eyeY), faceCX: Math.round(bio.faceCX), headRatio: (bio.headRatio*100).toFixed(1)+'%', eyeFromTop: (bio.eyeFromTop*100).toFixed(1)+'%'}));
-    console.log('  image:', imgData.naturalWidth + 'x' + imgData.naturalHeight, 'container:', Math.round(contData.width) + 'x' + Math.round(contData.height));
-    console.log('  cropRegion:', JSON.stringify({x: Math.round(cropData.x), y: Math.round(cropData.y), w: Math.round(cropData.width), h: Math.round(cropData.height)}));
+    console.log('  crop:', JSON.stringify({x: Math.round(cropData.x), y: Math.round(cropData.y), w: Math.round(cropData.width), h: Math.round(cropData.height)}));
 
-    if (!cropData.width || !cropData.height) {
-      console.warn('  ABORT: crop dimensions are zero');
-      return;
-    }
+    if (!cropData.width || !cropData.height) return;
 
-    // ── Step 1: Set crop region in ORIGINAL IMAGE coordinates ──
-    // Clamp to valid image bounds for setData()
+    // Clamp crop to image bounds
     const safeX = Math.max(0, cropData.x);
     const safeY = Math.max(0, cropData.y);
     const safeW = Math.min(cropData.width, imgData.naturalWidth - safeX);
     const safeH = Math.min(cropData.height, imgData.naturalHeight - safeY);
 
-    activeCropper.setData({
-      x: safeX,
-      y: safeY,
-      width: Math.max(40, safeW),
-      height: Math.max(40, safeH)
-    });
+    // ── Step 1: Calculate zoom so crop fills viewport ──
+    const zoomW = contData.width / Math.max(1, safeW);
+    const zoomH = contData.height / Math.max(1, safeH);
+    const fitZoom = Math.min(zoomW, zoomH) * 0.88;
+    const safeZoom = Math.max(Math.min(fitZoom, 5), 0.1);
 
-    console.log('  setData applied:', JSON.stringify({x: Math.round(safeX), y: Math.round(safeY), w: Math.round(safeW), h: Math.round(safeH)}));
+    // ── Step 2: Zoom the image ──
+    activeCropper.zoomTo(safeZoom);
 
-    // ── Step 2: Zoom so crop region fills the viewport ──
-    // We want: cropData.width * zoom ≈ container.width (or height, whichever is tighter)
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        const zoomW = contData.width / Math.max(1, safeW);
-        const zoomH = contData.height / Math.max(1, safeH);
-        const fitZoom = Math.min(zoomW, zoomH) * 0.88; // 88% to leave visual margin
-        const safeZoom = Math.max(Math.min(fitZoom, 5), 0.1);
+    // ── Step 3: Move canvas so crop region CENTER is at container CENTER ──
+    // crop center in image coords
+    const cropCX = safeX + safeW / 2;
+    const cropCY = safeY + safeH / 2;
+    // moveTo(left, top) = where the canvas top-left goes in screen coords
+    // canvas top-left = container center - (crop center * zoom)
+    const moveLeft = contData.width / 2 - cropCX * safeZoom;
+    const moveTop = contData.height / 2 - cropCY * safeZoom;
 
-        console.log('  fitZoom:', fitZoom.toFixed(3), 'safeZoom:', safeZoom.toFixed(3));
-        activeCropper.zoomTo(safeZoom);
+    console.log('  zoom:', safeZoom.toFixed(2), 'moveTo:', Math.round(moveLeft), Math.round(moveTop));
+    activeCropper.moveTo(moveLeft, moveTop);
 
-        // ── Step 3: Re-apply setData after zoom (zoom can shift crop box) ──
-        setTimeout(() => {
-          activeCropper.setData({
-            x: safeX,
-            y: safeY,
-            width: Math.max(40, safeW),
-            height: Math.max(40, safeH)
-          });
+    // ── Step 4: Set crop data in image coordinates ──
+    setTimeout(() => {
+      activeCropper.setData({
+        x: safeX,
+        y: safeY,
+        width: Math.max(40, safeW),
+        height: Math.max(40, safeH)
+      });
 
-          // Update zoom slider
-          $('zoomSlider').value = safeZoom;
-          $('zoomVal').textContent = Math.round(safeZoom * 100) + '%';
+      $('zoomSlider').value = safeZoom;
+      $('zoomVal').textContent = Math.round(safeZoom * 100) + '%';
 
-          const finalData = activeCropper.getData();
-          console.log('  FINAL crop:', JSON.stringify({x: Math.round(finalData.x), y: Math.round(finalData.y), w: Math.round(finalData.width), h: Math.round(finalData.height)}));
-          console.log('🎯 _focusOnCrop DONE');
-
-          setTimeout(syncCropPreview, 100);
-        }, 200);
-      }, 100);
-    });
+      console.log('🎯 _focusOnCrop DONE');
+      setTimeout(syncCropPreview, 100);
+    }, 150);
   }
 
   /* Default crop: cover the full image proportionally in the frame aspect ratio.
