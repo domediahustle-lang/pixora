@@ -2078,20 +2078,20 @@
 
     // ── 2. HEAD HEIGHT ESTIMATION (crown including hair → chin) ──
     // BlazeFace bbox: fT ≈ forehead/hairline, fB ≈ jawline
-    // Add anatomical margins for hair above and chin below jawline
-    const topOfHead = fT - faceH * 0.22;   // hair/crown above bbox top
-    const chinY     = fB + faceH * 0.10;   // chin below jawline
+    // Tight margins matching US passport reference photo
+    const topOfHead = fT - faceH * 0.15;   // crown/hair above bbox top
+    const chinY     = fB + faceH * 0.05;   // chin just below jawline
     const headH     = Math.max(1, chinY - topOfHead); // full head height
 
     // ── 3. US PASSPORT BIOMETRIC PARAMETERS ──
     // Frame: 2×2 inches = 51×51mm
     // Head: 25–35mm = 50–69% of frame height
     // Eyes from bottom: 28–35mm → from top: 31.4–45.1%
-    // Target 62%: matches US passport reference (center of 50-69% range)
-    const TARGET_HEAD_RATIO  = 0.62;  // face fills guide oval like reference photo
+    // Target 68%: matches US passport reference photo (upper range)
+    const TARGET_HEAD_RATIO  = 0.68;  // tight crop — head fills frame like reference
     const MIN_HEAD_RATIO     = 0.50;
     const MAX_HEAD_RATIO     = 0.69;
-    const TARGET_EYE_TOP     = 0.375; // center of 31.4-45.1% range
+    const TARGET_EYE_TOP     = 0.35;  // eyes at 35% from top — matches reference
     const MIN_EYE_TOP        = 0.314;
     const MAX_EYE_TOP        = 0.451;
 

@@ -455,11 +455,11 @@ def _center_subject_in_passport_frame(
             ch = lm.get("chin", {})
             chin_y = ch.get("y", f_top + f_h)
 
-            # Head height estimation with anatomical margins
-            # bbox top ≈ forehead, add 22% for hair/crown
-            crown_y = f_top - f_h * 0.22
-            # bbox bottom ≈ jawline, add 10% for chin
-            chin_y_adj = (f_top + f_h) + f_h * 0.10
+            # Head height estimation with tight margins (US passport reference)
+            # bbox top ≈ forehead, add 15% for crown/hair
+            crown_y = f_top - f_h * 0.15
+            # bbox bottom ≈ jawline, add 5% for chin
+            chin_y_adj = (f_top + f_h) + f_h * 0.05
             # Use adjusted chin if landmark chin is not available
             if not ch:
                 chin_y = chin_y_adj
@@ -479,11 +479,11 @@ def _center_subject_in_passport_frame(
     # Frame: 2×2 inches = 51×51mm
     # Head: 25–35mm = 50–69% of frame height
     # Eyes from bottom: 28–35mm → from top: 31.4–45.1%
-    # At 50%: chin at ~66%, leaving ~34% for upper chest — ideal framing
-    TARGET_HEAD_RATIO = 0.62  # matches US passport reference
+    # At 68%: matches US passport reference photo (tight crop)
+    TARGET_HEAD_RATIO = 0.68  # tight crop matching US passport reference
     MIN_HEAD_RATIO    = 0.50
     MAX_HEAD_RATIO    = 0.69
-    TARGET_EYE_TOP    = 0.375
+    TARGET_EYE_TOP    = 0.35   # eyes at 35% from top
     MIN_EYE_TOP       = 0.314
     MAX_EYE_TOP       = 0.451
 
