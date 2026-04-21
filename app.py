@@ -20,6 +20,7 @@ import cloudinary.utils
 import re
 import time
 import os
+import uuid
 
 from db import get_db, use_turso, IS_VERCEL, db_health_info
 
@@ -39,6 +40,11 @@ def no_store_html_index(response):
 REMOVE_BG_API_KEY = os.getenv("REMOVE_BG_API_KEY")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
 
+# ── n8n integration config ──
+N8N_ENABLED = os.getenv("N8N_ENABLED", "false").lower() in ("1", "true", "yes")
+N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "")
+N8N_CALLBACK_SECRET = os.getenv("N8N_CALLBACK_SECRET", "")
+
 # Startup verification logging
 def _log_key(name, value):
     if not value: print(f"CONFIG: {name} is MISSING")
@@ -46,6 +52,8 @@ def _log_key(name, value):
 
 _log_key("REMOVE_BG_API_KEY", REMOVE_BG_API_KEY)
 _log_key("CLOUDINARY_API_KEY", os.getenv("CLOUDINARY_API_KEY"))
+_log_key("N8N_WEBHOOK_URL", N8N_WEBHOOK_URL)
+print(f"CONFIG: N8N_ENABLED = {N8N_ENABLED}")
 
 cloudinary.config(
     cloud_name=os.getenv("CLOUDINARY_CLOUD_NAME"),
@@ -89,6 +97,9 @@ def require_login_and_touch_account():
     if path.startswith("/admin") or path.startswith("/auth/"):
         return
     if path.startswith("/api/health"):
+        return
+    # n8n callback endpoint uses secret header auth, not session
+    if path.startswith("/api/job/") and path.endswith("/complete"):
         return
     aid = session.get("account_id")
     if not aid:
@@ -914,6 +925,332 @@ def log_job(
 
 
 # Face quality check removed for Vercel slug size limits
+
+
+# ---------------------------------------------------------------------------
+# n8n Async Processing API
+# ---------------------------------------------------------------------------
+
+
+@app.route("/api/job/create", methods=["POST"])
+def api_job_create():
+    """Upload image to Cloudinary, create job, trigger n8n webhook."""
+    aid = session.get("account_id")
+    if not aid:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    if not N8N_ENABLED or not N8N_WEBHOOK_URL:
+        return jsonify({"error": "n8n processing not enabled"}), 503
+
+    file = request.files.get("image_0") or request.files.get("image")
+    if not file:
+        return jsonify({"error": "No image uploaded"}), 400
+
+    img_bytes = file.read()
+    if len(img_bytes) < 500:
+        return jsonify({"error": "Image too small"}), 400
+
+    # Parse settings from form
+    template = request.form.get("template", "passport")
+    frame_w = int(request.form.get("width", 600))
+    frame_h = int(request.form.get("height", 750))
+    if template == "standard_id":
+        frame_w, frame_h = 480, 600
+    elif template == "square":
+        frame_w, frame_h = 600, 600
+
+    bg_r = int(request.form.get("bg_r", 255))
+    bg_g = int(request.form.get("bg_g", 255))
+    bg_b = int(request.form.get("bg_b", 255))
+    outfit = request.form.get("outfit", "none")
+    pre_cropped = request.form.get("pre_cropped", "0") == "1"
+    copies = int(request.form.get("copies_0", request.form.get("copies", 6)))
+    paper_size = request.form.get("paper_size", "4x6")
+    spacing = int(request.form.get("spacing", 10))
+    border = int(request.form.get("border", 2))
+
+    # 1. Upload original image to Cloudinary
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    if not cloud_name or not os.getenv("CLOUDINARY_API_KEY"):
+        return jsonify({"error": "Cloudinary not configured"}), 503
+
+    try:
+        upload_result = cloudinary.uploader.upload(
+            BytesIO(img_bytes), resource_type="image"
+        )
+        input_url = upload_result.get("secure_url")
+        if not input_url:
+            raise ValueError("Upload failed — no URL returned")
+    except Exception as e:
+        print(f"[n8n] Cloudinary upload failed: {e}")
+        return jsonify({"error": "Image upload failed"}), 500
+
+    # 2. Create job in database
+    job_id = str(uuid.uuid4())
+    try:
+        with get_db() as db:
+            db.execute(
+                """INSERT INTO n8n_jobs
+                   (id, account_id, status, input_url, outfit,
+                    bg_r, bg_g, bg_b, template, frame_w, frame_h,
+                    pre_cropped, copies, paper_size, spacing, border_px)
+                   VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (job_id, aid, input_url, outfit,
+                 bg_r, bg_g, bg_b, template, frame_w, frame_h,
+                 1 if pre_cropped else 0, copies, paper_size, spacing, border),
+            )
+            db.commit()
+    except Exception as e:
+        print(f"[n8n] DB insert failed: {e}")
+        return jsonify({"error": "Could not create job"}), 500
+
+    # 3. Build callback URL for n8n to call back
+    # On Vercel, use the request host; locally use localhost
+    scheme = request.headers.get("X-Forwarded-Proto", request.scheme)
+    host = request.headers.get("X-Forwarded-Host", request.host)
+    callback_url = f"{scheme}://{host}/api/job/{job_id}/complete"
+
+    # 4. Fire webhook to n8n
+    webhook_payload = {
+        "job_id": job_id,
+        "image_url": input_url,
+        "outfit": outfit,
+        "bg_r": bg_r,
+        "bg_g": bg_g,
+        "bg_b": bg_b,
+        "template": template,
+        "frame_w": frame_w,
+        "frame_h": frame_h,
+        "pre_cropped": pre_cropped,
+        "callback_url": callback_url,
+        "callback_secret": N8N_CALLBACK_SECRET,
+        "remove_bg_api_key": REMOVE_BG_API_KEY or "",
+    }
+
+    try:
+        n8n_resp = requests.post(
+            N8N_WEBHOOK_URL,
+            json=webhook_payload,
+            timeout=8,  # Must be < Vercel's 10s limit
+        )
+        print(f"[n8n] Webhook fired -> {n8n_resp.status_code}")
+        if n8n_resp.status_code not in (200, 201, 202):
+            # Update job status to error
+            with get_db() as db:
+                db.execute(
+                    "UPDATE n8n_jobs SET status='error', error_message=? WHERE id=?",
+                    (f"n8n webhook returned {n8n_resp.status_code}", job_id),
+                )
+                db.commit()
+            return jsonify({"error": "Processing service unavailable"}), 503
+    except requests.exceptions.Timeout:
+        # n8n acknowledged but slow — job is still processing, that's OK
+        print(f"[n8n] Webhook timed out (8s) -- n8n is processing asynchronously")
+    except Exception as e:
+        print(f"[n8n] Webhook failed: {e}")
+        with get_db() as db:
+            db.execute(
+                "UPDATE n8n_jobs SET status='error', error_message=? WHERE id=?",
+                (str(e), job_id),
+            )
+            db.commit()
+        return jsonify({"error": "Could not reach processing service"}), 503
+
+    # Update status to processing
+    try:
+        with get_db() as db:
+            db.execute(
+                "UPDATE n8n_jobs SET status='processing' WHERE id=? AND status='pending'",
+                (job_id,),
+            )
+            db.commit()
+    except Exception:
+        pass
+
+    print(f"[n8n] Job {job_id} created -- outfit={outfit}, pre_cropped={pre_cropped}")
+    return jsonify({"job_id": job_id}), 202
+
+
+@app.route("/api/job/<job_id>/status", methods=["GET"])
+def api_job_status(job_id):
+    """Poll job status. Frontend calls this every 2-3 seconds."""
+    aid = session.get("account_id")
+    if not aid:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    try:
+        with get_db() as db:
+            row = db.fetchone(
+                "SELECT status, result_url, error_message FROM n8n_jobs WHERE id=? AND account_id=?",
+                (job_id, aid),
+            )
+    except Exception:
+        return jsonify({"error": "Database error"}), 500
+
+    if not row:
+        return jsonify({"error": "Job not found"}), 404
+
+    return jsonify({
+        "status": row["status"],
+        "result_url": row["result_url"],
+        "error_message": row["error_message"],
+    })
+
+
+@app.route("/api/job/<job_id>/complete", methods=["POST"])
+def api_job_complete(job_id):
+    """n8n callback — sets job to done with result_url.
+    Protected by X-N8N-Secret header (not session auth)."""
+    # Verify secret
+    provided_secret = request.headers.get("X-N8N-Secret", "")
+    body = request.get_json(force=True, silent=True) or {}
+
+    # Also accept secret in body (n8n HTTP Request node convenience)
+    if not provided_secret:
+        provided_secret = body.get("callback_secret", "")
+
+    if N8N_CALLBACK_SECRET and provided_secret != N8N_CALLBACK_SECRET:
+        print(f"[n8n] Callback rejected -- bad secret for job {job_id}")
+        return jsonify({"error": "Forbidden"}), 403
+
+    status = body.get("status", "done")
+    result_url = body.get("result_url", "")
+    error_message = body.get("error_message", "")
+
+    if status == "done" and not result_url:
+        return jsonify({"error": "result_url required for done status"}), 400
+
+    try:
+        with get_db() as db:
+            db.execute(
+                """UPDATE n8n_jobs
+                   SET status=?, result_url=?, error_message=?,
+                       updated_at=CURRENT_TIMESTAMP
+                   WHERE id=?""",
+                (status, result_url, error_message, job_id),
+            )
+            db.commit()
+    except Exception as e:
+        print(f"[n8n] Callback DB update failed: {e}")
+        return jsonify({"error": "Database error"}), 500
+
+    print(f"[n8n] Job {job_id} -> {status} (result_url={'yes' if result_url else 'no'})")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/job/<job_id>/download", methods=["POST"])
+def api_job_download(job_id):
+    """Generate PDF sheet from the processed n8n result.
+    Downloads the single processed photo from result_url,
+    arranges copies on a sheet, returns PDF."""
+    t_start = time.time()
+    aid = session.get("account_id")
+    if not aid:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    try:
+        with get_db() as db:
+            row = db.fetchone(
+                """SELECT status, result_url, copies, paper_size,
+                          spacing, border_px, template, frame_w, frame_h
+                   FROM n8n_jobs WHERE id=? AND account_id=?""",
+                (job_id, aid),
+            )
+    except Exception:
+        return jsonify({"error": "Database error"}), 500
+
+    if not row:
+        return jsonify({"error": "Job not found"}), 404
+    if row["status"] != "done":
+        return jsonify({"error": f"Job not done (status={row['status']})"}), 400
+    if not row["result_url"]:
+        return jsonify({"error": "No result available"}), 400
+
+    # Download the processed photo from Cloudinary
+    try:
+        img_resp = requests.get(row["result_url"], timeout=10)
+        if img_resp.status_code != 200:
+            return jsonify({"error": "Could not download result image"}), 500
+        passport_img = Image.open(BytesIO(img_resp.content)).convert("RGB")
+    except Exception as e:
+        return jsonify({"error": f"Download failed: {e}"}), 500
+
+    # Resize to target frame dimensions
+    frame_w = row["frame_w"] or 600
+    frame_h = row["frame_h"] or 750
+    passport_img = passport_img.resize((frame_w, frame_h), Image.LANCZOS)
+
+    # Add border
+    border = row["border_px"] or 2
+    passport_img = ImageOps.expand(passport_img, border=border, fill="black")
+
+    copies = row["copies"] or 6
+    spacing = row["spacing"] or 10
+    paper_size = row["paper_size"] or "4x6"
+
+    paste_w = frame_w + 2 * border
+    paste_h = frame_h + 2 * border
+
+    # Sheet dimensions
+    if paper_size == "a4":
+        sheet_w, sheet_h = 2480, 3508
+        margin_x, margin_y, horizontal_gap = 20, 20, 20
+    else:
+        sheet_w, sheet_h = 1200, 1800
+        margin_x, margin_y, horizontal_gap = 10, 10, 10
+
+    # Auto-scale to fit grid
+    avail_w = sheet_w - 2 * margin_x
+    avail_h = sheet_h - 2 * margin_y
+    target_cols, target_rows = 2, 3
+
+    max_photo_w = (avail_w - (target_cols - 1) * horizontal_gap) // target_cols
+    max_photo_h = (avail_h - (target_rows - 1) * spacing) // target_rows
+
+    if paste_w > max_photo_w or paste_h > max_photo_h:
+        scale = min(max_photo_w / paste_w, max_photo_h / paste_h)
+        paste_w = int(paste_w * scale)
+        paste_h = int(paste_h * scale)
+        passport_img = passport_img.resize((paste_w, paste_h), Image.LANCZOS)
+
+    # Build pages
+    page_bg = (255, 255, 255)
+    pages = []
+    current_page = Image.new("RGB", (sheet_w, sheet_h), page_bg)
+
+    cols_actual = min(target_cols, max(1, (avail_w + horizontal_gap) // (paste_w + horizontal_gap)))
+    grid_w = cols_actual * paste_w + (cols_actual - 1) * horizontal_gap
+    start_x = (sheet_w - grid_w) // 2
+    x, y = start_x, margin_y
+
+    for _ in range(copies):
+        if x + paste_w > sheet_w - margin_x + 5:
+            x = start_x
+            y += paste_h + spacing
+        if y + paste_h > sheet_h - margin_y + 5:
+            pages.append(current_page)
+            current_page = Image.new("RGB", (sheet_w, sheet_h), page_bg)
+            x, y = start_x, margin_y
+        current_page.paste(passport_img, (x, y))
+        x += paste_w + horizontal_gap
+    pages.append(current_page)
+
+    # Generate PDF
+    output = BytesIO()
+    if len(pages) == 1:
+        pages[0].save(output, format="PDF", dpi=(300, 300))
+    else:
+        pages[0].save(output, format="PDF", dpi=(300, 300),
+                      save_all=True, append_images=pages[1:])
+    output.seek(0)
+
+    elapsed_ms = int((time.time() - t_start) * 1000)
+    log_job(aid, 1, copies, "success", None, elapsed_ms)
+
+    response = make_response(output.getvalue())
+    response.headers["Content-Type"] = "application/pdf"
+    response.headers["Content-Disposition"] = "attachment; filename=passport-sheet.pdf"
+    return response
 
 
 @app.route("/process", methods=["POST"])

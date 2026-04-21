@@ -182,6 +182,30 @@ def init_db() -> None:
             last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS n8n_jobs (
+            id TEXT PRIMARY KEY,
+            account_id INTEGER NOT NULL,
+            status TEXT DEFAULT 'pending',
+            input_url TEXT,
+            result_url TEXT,
+            outfit TEXT DEFAULT 'none',
+            bg_r INTEGER DEFAULT 255,
+            bg_g INTEGER DEFAULT 255,
+            bg_b INTEGER DEFAULT 255,
+            template TEXT DEFAULT 'passport',
+            frame_w INTEGER DEFAULT 600,
+            frame_h INTEGER DEFAULT 750,
+            pre_cropped INTEGER DEFAULT 0,
+            error_message TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            copies INTEGER DEFAULT 6,
+            paper_size TEXT DEFAULT '4x6',
+            spacing INTEGER DEFAULT 10,
+            border_px INTEGER DEFAULT 2
+        )
+        """,
     ]
     with _db_session() as db:
         for stmt in statements:

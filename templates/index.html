@@ -1284,7 +1284,7 @@
 
       <div class="outfit-coming-badge" style="background:linear-gradient(135deg,#05966922,#10B98122);border-color:#059669;color:#059669;">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" style="width:12px;height:12px"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-        AI Outfit — Powered by Cloudinary
+        AI Outfit — Powered by Gemini
       </div>
 
       <div class="outfit-grid">
@@ -2797,24 +2797,23 @@
 
   // Generate
   const STATUS_MSGS = [
-    'Preparing images…',
+    'Uploading your photo…',
+    'AI is analyzing your image…',
+    'Applying outfit transformation…',
     'Removing background…',
-    'Enhancing quality…',
-    'Composing your portrait…',
-    'Building print layout…',
-    'Almost done…'
+    'Framing to passport standards…',
+    'Building your print sheet…',
+    'Almost there — finalizing…',
+    'Just a few more seconds…'
   ];
 
   $('generateBtn').addEventListener('click', () => {
     const photo = getSelectedPhoto();
     if (!photo) { showToast('Please select a photo first.', 'error'); return; }
-
-    // Apply crop first if on step 5 (cropper might be alive)
     doGenerate(photo);
   });
 
   async function doGenerate(photo) {
-    // Get final image (cropped or original)
     let finalFile;
     if (state.croppedBlob) {
       finalFile = new File([state.croppedBlob], 'photo.png', { type: 'image/png' });
@@ -2831,6 +2830,169 @@
     const msgTimer = setInterval(() => {
       msgIdx = Math.min(msgIdx + 1, STATUS_MSGS.length - 1);
       $('processingMsg').textContent = STATUS_MSGS[msgIdx];
+    }, 3500);
+
+    let progress = 0;
+    const progTimer = setInterval(() => {
+      progress = Math.min(progress + Math.random() * 8, 88);
+      $('processProgressBar').style.width = progress + '%';
+    }, 800);
+
+    const fd = new FormData();
+    fd.append('image_0', finalFile);
+    fd.append('copies_0', state.copies);
+    fd.append('template', state.template);
+    fd.append('width', state.frameW);
+    fd.append('height', state.frameH);
+    fd.append('spacing', state.spacing);
+    fd.append('border', state.border);
+    fd.append('bg_r', state.bgR);
+    fd.append('bg_g', state.bgG);
+    fd.append('bg_b', state.bgB);
+    fd.append('outfit', state.outfit || 'none');
+    fd.append('paper_size', state.paperSize);
+    fd.append('pre_cropped', state.croppedBlob ? '1' : '0');
+
+    try {
+      // ── TRY n8n ASYNC PIPELINE ──
+      const createResp = await fetch('/api/job/create', {
+        method: 'POST', body: fd, credentials: 'same-origin'
+      });
+
+      if (createResp.status === 401 || createResp.status === 403) {
+        showToast('Session expired. Please sign in again.', 'error');
+        setTimeout(() => { window.location.href = '/auth/login?next=/'; }, 1200);
+        clearInterval(msgTimer); clearInterval(progTimer);
+        return resetDownloadUI();
+      }
+
+      // If n8n not enabled (503), fall back to old sync pipeline
+      if (createResp.status === 503) {
+        console.log('n8n not enabled — falling back to sync /process');
+        clearInterval(msgTimer); clearInterval(progTimer);
+        return doGenerateSync(photo, finalFile);
+      }
+
+      if (!createResp.ok) {
+        const err = await createResp.json().catch(() => ({}));
+        showToast(err.error || 'Could not start processing.', 'error');
+        clearInterval(msgTimer); clearInterval(progTimer);
+        return resetDownloadUI();
+      }
+
+      const { job_id } = await createResp.json();
+      console.log('[n8n] Job created:', job_id);
+
+      // ── POLL FOR COMPLETION ──
+      const MAX_POLL_MS = 120000; // 2 minute timeout
+      const POLL_INTERVAL = 2500;
+      const startTime = Date.now();
+
+      const pollResult = await new Promise((resolve, reject) => {
+        const poller = setInterval(async () => {
+          if (Date.now() - startTime > MAX_POLL_MS) {
+            clearInterval(poller);
+            reject(new Error('Processing timed out. Please try again.'));
+            return;
+          }
+          try {
+            const statusResp = await fetch(`/api/job/${job_id}/status`, {
+              credentials: 'same-origin'
+            });
+            if (!statusResp.ok) return; // Retry on network error
+            const data = await statusResp.json();
+
+            if (data.status === 'done') {
+              clearInterval(poller);
+              resolve(data);
+            } else if (data.status === 'error') {
+              clearInterval(poller);
+              reject(new Error(data.error_message || 'Processing failed.'));
+            }
+            // else: still processing, keep polling
+          } catch (e) {
+            // Network error — keep polling
+            console.warn('[n8n] Poll error:', e);
+          }
+        }, POLL_INTERVAL);
+      });
+
+      console.log('[n8n] Job done! Generating sheet…');
+      $('processingMsg').textContent = 'Building print layout…';
+      progress = 92;
+      $('processProgressBar').style.width = '92%';
+
+      // ── DOWNLOAD PDF SHEET ──
+      const dlResp = await fetch(`/api/job/${job_id}/download`, {
+        method: 'POST', credentials: 'same-origin'
+      });
+
+      clearInterval(msgTimer);
+      clearInterval(progTimer);
+      $('processProgressBar').style.width = '100%';
+
+      if (!dlResp.ok) {
+        const err = await dlResp.json().catch(() => ({}));
+        showToast(err.error || 'Could not generate sheet.', 'error');
+        return resetDownloadUI();
+      }
+
+      const blob = await dlResp.blob();
+      state.pdfBlobUrl = URL.createObjectURL(blob);
+
+      // Generate single-photo download from result
+      state.photoFormat = state.format === 'png' ? 'png' : 'jpg';
+      if (pollResult.result_url) {
+        try {
+          const photoImg = new Image();
+          photoImg.crossOrigin = 'anonymous';
+          photoImg.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = photoImg.naturalWidth;
+            canvas.height = photoImg.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(photoImg, 0, 0);
+            const mime = state.photoFormat === 'png' ? 'image/png' : 'image/jpeg';
+            canvas.toBlob(photoBlob => {
+              if (photoBlob) {
+                state.photoBlobUrl = URL.createObjectURL(photoBlob);
+                $('downloadPhotoBtn').disabled = false;
+              }
+            }, mime, 0.95);
+          };
+          photoImg.src = pollResult.result_url;
+        } catch(e) { /* fallback — PDF still works */ }
+      }
+
+      setTimeout(() => {
+        $('processingWrap').classList.remove('visible');
+        $('resultWrap').classList.add('visible');
+        $('pdfEmbed').src = state.pdfBlobUrl;
+        $('pdfEmbed').style.display = 'block';
+        updatePrintPreview();
+        saveBgPref();
+      }, 400);
+
+    } catch(err) {
+      clearInterval(msgTimer);
+      clearInterval(progTimer);
+      console.error('[n8n] Generate error:', err);
+      showToast(err.message || 'Processing failed. Please try again.', 'error');
+      resetDownloadUI();
+    }
+  }
+
+  /* ── SYNC FALLBACK (old pipeline, used when n8n is disabled) ── */
+  async function doGenerateSync(photo, finalFile) {
+    $('downloadSetupWrap').style.display = 'none';
+    $('processingWrap').classList.add('visible');
+    $('resultWrap').classList.remove('visible');
+
+    let msgIdx = 0;
+    const syncMsgs = ['Preparing images…','Removing background…','Enhancing quality…','Composing portrait…','Building layout…','Almost done…'];
+    const msgTimer = setInterval(() => {
+      msgIdx = Math.min(msgIdx + 1, syncMsgs.length - 1);
+      $('processingMsg').textContent = syncMsgs[msgIdx];
     }, 2500);
 
     let progress = 0;
@@ -2856,9 +3018,7 @@
 
     try {
       const resp = await fetch('/process', { method: 'POST', body: fd, credentials: 'same-origin' });
-
-      clearInterval(msgTimer);
-      clearInterval(progTimer);
+      clearInterval(msgTimer); clearInterval(progTimer);
       $('processProgressBar').style.width = '100%';
 
       if (resp.status === 401 || resp.status === 403) {
@@ -2866,8 +3026,8 @@
         setTimeout(() => { window.location.href = '/auth/login?next=/'; }, 1200);
         return resetDownloadUI();
       }
-      if (resp.status === 429) { showToast('Daily quota exceeded. Try again later.', 'error'); return resetDownloadUI(); }
-      if (resp.status === 410) { showToast('Could not detect face. Please use a clear front-facing photo.', 'error'); return resetDownloadUI(); }
+      if (resp.status === 429) { showToast('Daily quota exceeded.', 'error'); return resetDownloadUI(); }
+      if (resp.status === 410) { showToast('Could not detect face.', 'error'); return resetDownloadUI(); }
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
         showToast(err.error || 'Something went wrong.', 'error');
@@ -2884,10 +3044,8 @@
       const blob = await resp.blob();
       state.pdfBlobUrl = URL.createObjectURL(blob);
 
-      // Generate the single-photo download from the cropped image (no extra API call)
       state.photoFormat = state.format === 'png' ? 'png' : 'jpg';
       try {
-        // Use the full-res cropped blob (frameW × frameH), fallback to preview
         const photoSrc = state.croppedUrl || $('previewImg').src;
         if (photoSrc) {
           const photoImg = new Image();
@@ -2897,7 +3055,6 @@
             canvas.width = photoImg.naturalWidth;
             canvas.height = photoImg.naturalHeight;
             const ctx = canvas.getContext('2d');
-            // Fill bg color first for JPG (no transparency)
             ctx.fillStyle = `rgb(${state.bgR},${state.bgG},${state.bgB})`;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(photoImg, 0, 0);
@@ -2923,8 +3080,7 @@
       }, 400);
 
     } catch(err) {
-      clearInterval(msgTimer);
-      clearInterval(progTimer);
+      clearInterval(msgTimer); clearInterval(progTimer);
       console.error(err);
       showToast('Processing failed. Please try again.', 'error');
       resetDownloadUI();
