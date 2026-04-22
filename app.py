@@ -1151,8 +1151,9 @@ def api_job_download(job_id):
     try:
         with get_db() as db:
             row = db.fetchone(
-                """SELECT status, result_url, copies, paper_size,
-                          spacing, border_px, template, frame_w, frame_h
+                """SELECT status, result_url, input_url, copies, paper_size,
+                          spacing, border_px, template, frame_w, frame_h,
+                          bg_r, bg_g, bg_b
                    FROM n8n_jobs WHERE id=? AND account_id=?""",
                 (job_id, aid),
             )
@@ -1171,14 +1172,55 @@ def api_job_download(job_id):
         img_resp = requests.get(row["result_url"], timeout=10)
         if img_resp.status_code != 200:
             return jsonify({"error": "Could not download result image"}), 500
-        passport_img = Image.open(BytesIO(img_resp.content)).convert("RGB")
+        raw_img = Image.open(BytesIO(img_resp.content))
     except Exception as e:
         return jsonify({"error": f"Download failed: {e}"}), 500
 
     # Resize to target frame dimensions
     frame_w = row["frame_w"] or 600
     frame_h = row["frame_h"] or 750
-    passport_img = passport_img.resize((frame_w, frame_h), Image.LANCZOS)
+
+    # Composite transparent cutout onto the user's chosen background color
+    bg_r = row["bg_r"] if row["bg_r"] is not None else 255
+    bg_g = row["bg_g"] if row["bg_g"] is not None else 255
+    bg_b = row["bg_b"] if row["bg_b"] is not None else 255
+    bg_rgb = (bg_r, bg_g, bg_b)
+
+    # ── FALLBACK BG REMOVAL ──
+    # If n8n returned a non-transparent image (RGB/JPEG), the remove.bg step
+    # in the workflow may have failed. Try server-side bg removal as fallback.
+    if raw_img.mode != "RGBA" and REMOVE_BG_API_KEY:
+        print(f"[n8n-download] Result is {raw_img.mode}, attempting server-side bg removal...")
+        try:
+            # Prefer URL-based removal (faster, avoids re-upload)
+            try:
+                source_url = row["input_url"] or row["result_url"]
+            except (KeyError, IndexError):
+                source_url = row["result_url"]
+            bg_resp = requests.post(
+                "https://api.remove.bg/v1.0/removebg",
+                data={"image_url": source_url, "size": "full",
+                      "format": "png", "type": "person"},
+                headers={"X-Api-Key": REMOVE_BG_API_KEY},
+                timeout=20,
+            )
+            if bg_resp.status_code == 200:
+                raw_img = Image.open(BytesIO(bg_resp.content)).convert("RGBA")
+                print(f"[n8n-download] Server-side bg removal succeeded: {raw_img.mode} {raw_img.size}")
+            else:
+                body = bg_resp.text[:100]
+                print(f"[n8n-download] remove.bg returned {bg_resp.status_code}: {body}")
+        except Exception as e:
+            print(f"[n8n-download] Server-side bg removal error: {e}, using as-is")
+
+    raw_img = raw_img.resize((frame_w, frame_h), Image.LANCZOS)
+
+    if raw_img.mode == "RGBA":
+        # Has transparency — composite subject onto solid bg color
+        passport_img = Image.new("RGB", (frame_w, frame_h), bg_rgb)
+        passport_img.paste(raw_img.convert("RGB"), (0, 0), raw_img.split()[3])
+    else:
+        passport_img = raw_img.convert("RGB")
 
     # Add border
     border = row["border_px"] or 2
@@ -1504,7 +1546,8 @@ def config_status():
     return jsonify({
         "remove_bg": bool(REMOVE_BG_API_KEY),
         "cloudinary": bool(os.getenv("CLOUDINARY_API_KEY")),
-        "db": use_turso
+        "db": use_turso(),
+        "n8n_enabled": N8N_ENABLED
     })
 
 

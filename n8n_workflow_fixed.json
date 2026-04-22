@@ -1,0 +1,180 @@
+{
+  "name": "PhotoPro - Process Passport Photo",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "photopro-process",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "photopro-process"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, job_id: $json.body.job_id }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-ok",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "1", "name": "job_id", "value": "={{ $('Webhook Trigger').item.json.body.job_id }}", "type": "string"},
+            {"id": "2", "name": "image_url", "value": "={{ $('Webhook Trigger').item.json.body.image_url }}", "type": "string"},
+            {"id": "3", "name": "callback_url", "value": "={{ $('Webhook Trigger').item.json.body.callback_url }}", "type": "string"},
+            {"id": "4", "name": "callback_secret", "value": "={{ $('Webhook Trigger').item.json.body.callback_secret }}", "type": "string"},
+            {"id": "5", "name": "remove_bg_api_key", "value": "={{ $('Webhook Trigger').item.json.body.remove_bg_api_key }}", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "id": "parse-input",
+      "name": "Parse Input",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.remove.bg/v1.0/removebg",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $json.remove_bg_api_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "image_url",
+              "value": "={{ $json.image_url }}"
+            },
+            {
+              "name": "size",
+              "value": "auto"
+            },
+            {
+              "name": "format",
+              "value": "png"
+            },
+            {
+              "name": "type",
+              "value": "person"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "remove-bg",
+      "name": "Remove Background",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [860, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cloudinary.com/v1_1/dcajb02df/image/upload",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "upload_preset",
+              "value": "photopro_unsigned"
+            },
+            {
+              "name": "folder",
+              "value": "photopro-results"
+            },
+            {
+              "name": "public_id",
+              "value": "={{ 'job_' + $('Parse Input').item.json.job_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cloudinary-upload",
+      "name": "Upload to Cloudinary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1080, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Parse Input').item.json.callback_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"status\": \"done\",\n  \"result_url\": \"{{ $json.secure_url || $json.url }}\",\n  \"callback_secret\": \"{{ $('Parse Input').item.json.callback_secret }}\"\n}",
+        "options": {}
+      },
+      "id": "callback-flask",
+      "name": "Callback to Flask",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1300, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{"node": "Respond OK", "type": "main", "index": 0}]]
+    },
+    "Respond OK": {
+      "main": [[{"node": "Parse Input", "type": "main", "index": 0}]]
+    },
+    "Parse Input": {
+      "main": [[{"node": "Remove Background", "type": "main", "index": 0}]]
+    },
+    "Remove Background": {
+      "main": [[{"node": "Upload to Cloudinary", "type": "main", "index": 0}]]
+    },
+    "Upload to Cloudinary": {
+      "main": [[{"node": "Callback to Flask", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
