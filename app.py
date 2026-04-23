@@ -21,6 +21,7 @@ import re
 import time
 import os
 import uuid
+import base64
 
 from db import get_db, use_turso, IS_VERCEL, db_health_info
 
@@ -561,63 +562,151 @@ def _center_subject_in_passport_frame(
 
 
 
-# ── AI OUTFIT GENERATION (Cloudinary gen_replace) ──
+# ── AI OUTFIT GENERATION (Cloudinary gen_replace + Gemini fallback) ──
 
-OUTFIT_PROMPTS = {
-    "shirt": "professional white formal dress shirt with clean collar, natural fabric folds, studio portrait lighting",
-    "blazer": "professional dark navy blazer jacket over white dress shirt, clean collar, natural fabric, studio lighting",
-    "suit": "professional dark formal business suit jacket with white dress shirt and dark silk tie, symmetrical collar, studio lighting",
-    "convocation": "black academic graduation gown with square mortarboard cap, university convocation attire, formal portrait lighting",
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_IMAGE_MODELS = [
+    "gemini-2.5-flash-image",
+    "gemini-3.1-flash-image-preview",
+    "gemini-3-pro-image-preview",
+]
+
+# Cloudinary gen_replace uses: from_<what>;to_<replacement>
+OUTFIT_CLOUDINARY = {
+    "shirt": "from_shirt;to_professional white formal dress shirt with clean collar natural fabric folds",
+    "blazer": "from_shirt;to_dark navy blazer jacket over white dress shirt with clean collar",
+    "suit": "from_shirt;to_dark formal business suit jacket with white dress shirt and dark silk tie symmetrical collar",
+    "convocation": "from_shirt;to_black academic graduation gown convocation attire",
+}
+
+OUTFIT_GEMINI_PROMPTS = {
+    "shirt": "Replace the clothing/shirt visible on this person with a professional white formal dress shirt with a clean collar and natural fabric folds. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area below the chin.",
+    "blazer": "Replace the clothing visible on this person with a professional dark navy blazer jacket over a white dress shirt with a clean collar. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area below the chin.",
+    "suit": "Replace the clothing visible on this person with a professional dark formal business suit jacket with a white dress shirt and a dark silk tie, with a symmetrical collar. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area.",
+    "convocation": "Replace the clothing visible on this person with a black academic graduation gown with a square mortarboard cap, university convocation attire. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing and add the cap.",
 }
 
 
-def _apply_outfit_via_cloudinary(image_bytes: bytes, outfit_type: str) -> bytes:
+def _apply_outfit_cloudinary(image_bytes: bytes, outfit_type: str) -> bytes:
     """
-    Uses Cloudinary's Generative Replace to swap clothing with professional attire.
-    Returns the modified image bytes, or the original if transformation fails.
+    PRIMARY: Uses Cloudinary gen_replace to swap clothing.
+    Fast, reliable, no separate API key needed.
     """
-    if outfit_type not in OUTFIT_PROMPTS:
+    if outfit_type not in OUTFIT_CLOUDINARY:
         return image_bytes
 
     cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
     if not cloud_name or not os.getenv("CLOUDINARY_API_KEY"):
-        print("Cloudinary not configured — skipping outfit generation.")
+        print("[outfit] Cloudinary not configured — skipping.", flush=True)
         return image_bytes
 
-    prompt = OUTFIT_PROMPTS[outfit_type]
-
     try:
-        # Upload the original image (before bg removal) for outfit replacement
+        # Upload image to Cloudinary
         upload_result = cloudinary.uploader.upload(
-            BytesIO(image_bytes),
-            resource_type="image",
+            BytesIO(image_bytes), resource_type="image"
         )
         public_id = upload_result.get("public_id")
         if not public_id:
             raise ValueError("Upload failed — no public_id")
 
-        # Apply gen_replace: replace clothing area with professional outfit
+        # Apply gen_replace transformation
+        effect = f"gen_replace:{OUTFIT_CLOUDINARY[outfit_type]}"
         transformed_url = cloudinary.utils.cloudinary_url(
             public_id,
             transformation=[
-                {"effect": f"gen_replace:from_clothing;to_{prompt}"},
+                {"effect": effect},
                 {"quality": "auto:best"},
                 {"fetch_format": "png"},
             ],
         )[0]
 
-        # Download the transformed image
+        print(f"[outfit] Cloudinary gen_replace for '{outfit_type}'...", flush=True)
+        t0 = time.time()
         resp = requests.get(transformed_url, timeout=30)
+        elapsed = round(time.time() - t0, 1)
+
         if resp.status_code == 200 and len(resp.content) > 1000:
-            print(f"Outfit '{outfit_type}' applied successfully via Cloudinary.")
+            print(f"[outfit] Cloudinary success: {len(resp.content):,} bytes in {elapsed}s", flush=True)
             return resp.content
         else:
-            print(f"Cloudinary gen_replace returned status {resp.status_code}. Using original.")
-            return image_bytes
+            print(f"[outfit] Cloudinary returned {resp.status_code} in {elapsed}s", flush=True)
+            return None  # Signal to try fallback
 
     except Exception as e:
-        print(f"Outfit generation failed: {e}. Using original image.")
+        print(f"[outfit] Cloudinary error: {e}", flush=True)
+        return None  # Signal to try fallback
+
+
+def _apply_outfit_gemini(image_bytes: bytes, outfit_type: str) -> bytes:
+    """
+    FALLBACK: Uses Google Gemini image editing. Tries multiple models.
+    """
+    if outfit_type not in OUTFIT_GEMINI_PROMPTS:
         return image_bytes
+
+    api_key = GEMINI_API_KEY
+    if not api_key:
+        return image_bytes
+
+    prompt = OUTFIT_GEMINI_PROMPTS[outfit_type]
+
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key)
+
+        for model_name in GEMINI_IMAGE_MODELS:
+            try:
+                print(f"[outfit] Trying Gemini {model_name}...", flush=True)
+                t0 = time.time()
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=[
+                        types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
+                        prompt + " Return the edited image.",
+                    ],
+                    config=types.GenerateContentConfig(
+                        response_modalities=["IMAGE", "TEXT"],
+                    ),
+                )
+                elapsed = round(time.time() - t0, 1)
+
+                for part in response.candidates[0].content.parts:
+                    if part.inline_data and part.inline_data.data:
+                        print(f"[outfit] Gemini returned {len(part.inline_data.data):,} bytes in {elapsed}s", flush=True)
+                        return part.inline_data.data
+
+            except Exception as model_err:
+                if "RESOURCE_EXHAUSTED" in str(model_err):
+                    print(f"[outfit] {model_name} quota exhausted, trying next...", flush=True)
+                    continue
+                else:
+                    print(f"[outfit] {model_name} error: {str(model_err)[:120]}", flush=True)
+                    break
+
+    except Exception as e:
+        print(f"[outfit] Gemini failed: {e}", flush=True)
+
+    return image_bytes
+
+
+def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
+    """
+    Main outfit function: tries Cloudinary first, then Gemini fallback.
+    Returns the modified image bytes, or the original if all methods fail.
+    """
+    if outfit_type not in OUTFIT_CLOUDINARY:
+        return image_bytes
+
+    # PRIMARY: Cloudinary gen_replace (fast, reliable)
+    result = _apply_outfit_cloudinary(image_bytes, outfit_type)
+    if result is not None:
+        return result
+
+    # FALLBACK: Gemini image editing
+    print("[outfit] Cloudinary failed, trying Gemini fallback...", flush=True)
+    return _apply_outfit_gemini(image_bytes, outfit_type)
 
 
 # ---------------------------------------------------------------------------
@@ -730,7 +819,7 @@ def process_single_image(
 
     # ── Apply AI outfit if selected (before bg removal for best blending) ──
     if outfit and outfit != "none":
-        input_image_bytes = _apply_outfit_via_cloudinary(input_image_bytes, outfit)
+        input_image_bytes = _apply_outfit(input_image_bytes, outfit)
 
     # ═══════════════════════════════════════════════════════════════════
     # PRE-CROPPED FAST PATH: Frontend already framed the image.
@@ -1151,7 +1240,7 @@ def api_job_download(job_id):
     try:
         with get_db() as db:
             row = db.fetchone(
-                """SELECT status, result_url, input_url, copies, paper_size,
+                """SELECT status, result_url, input_url, outfit, copies, paper_size,
                           spacing, border_px, template, frame_w, frame_h,
                           bg_r, bg_g, bg_b
                    FROM n8n_jobs WHERE id=? AND account_id=?""",
@@ -1186,10 +1275,59 @@ def api_job_download(job_id):
     bg_b = row["bg_b"] if row["bg_b"] is not None else 255
     bg_rgb = (bg_r, bg_g, bg_b)
 
+    # ── AI OUTFIT SWAP (Gemini) ──
+    # If user selected an outfit, apply it to the ORIGINAL image first,
+    # then remove background from the outfit-swapped result.
+    try:
+        outfit = row["outfit"]
+    except (KeyError, IndexError):
+        outfit = "none"
+
+    if outfit and outfit != "none" and GEMINI_API_KEY:
+        print(f"[n8n-download] Outfit requested: {outfit}", flush=True)
+        try:
+            # Download original image for outfit swap (needs full context)
+            try:
+                orig_url = row["input_url"] or row["result_url"]
+            except (KeyError, IndexError):
+                orig_url = row["result_url"]
+
+            orig_resp = requests.get(orig_url, timeout=10)
+            if orig_resp.status_code == 200:
+                # Apply Gemini outfit swap on original image
+                outfit_bytes = _apply_outfit(orig_resp.content, outfit)
+
+                # Now remove background from the outfit-swapped image
+                if REMOVE_BG_API_KEY:
+                    print(f"[n8n-download] Removing bg from outfit-swapped image...")
+                    # Upload outfit result to Cloudinary first for URL-based removal
+                    outfit_upload = cloudinary.uploader.upload(
+                        BytesIO(outfit_bytes), resource_type="image"
+                    )
+                    outfit_url = outfit_upload.get("secure_url")
+                    if outfit_url:
+                        bg_resp = requests.post(
+                            "https://api.remove.bg/v1.0/removebg",
+                            data={"image_url": outfit_url, "size": "full",
+                                  "format": "png", "type": "person"},
+                            headers={"X-Api-Key": REMOVE_BG_API_KEY},
+                            timeout=20,
+                        )
+                        if bg_resp.status_code == 200:
+                            raw_img = Image.open(BytesIO(bg_resp.content)).convert("RGBA")
+                            print(f"[n8n-download] Outfit + bg removal done: {raw_img.size}")
+                        else:
+                            print(f"[n8n-download] BG removal failed ({bg_resp.status_code}), using outfit image as-is")
+                            raw_img = Image.open(BytesIO(outfit_bytes))
+                else:
+                    raw_img = Image.open(BytesIO(outfit_bytes))
+        except Exception as e:
+            print(f"[n8n-download] Outfit swap error: {e}, continuing without outfit")
+
     # ── FALLBACK BG REMOVAL ──
     # If n8n returned a non-transparent image (RGB/JPEG), the remove.bg step
     # in the workflow may have failed. Try server-side bg removal as fallback.
-    if raw_img.mode != "RGBA" and REMOVE_BG_API_KEY:
+    elif raw_img.mode != "RGBA" and REMOVE_BG_API_KEY:
         print(f"[n8n-download] Result is {raw_img.mode}, attempting server-side bg removal...")
         try:
             # Prefer URL-based removal (faster, avoids re-upload)
