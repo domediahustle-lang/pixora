@@ -1298,27 +1298,27 @@ def api_job_download(job_id):
                 outfit_bytes = _apply_outfit(orig_resp.content, outfit)
 
                 # Now remove background from the outfit-swapped image
-                if REMOVE_BG_API_KEY:
-                    print(f"[n8n-download] Removing bg from outfit-swapped image...")
-                    # Upload outfit result to Cloudinary first for URL-based removal
-                    outfit_upload = cloudinary.uploader.upload(
-                        BytesIO(outfit_bytes), resource_type="image"
-                    )
-                    outfit_url = outfit_upload.get("secure_url")
-                    if outfit_url:
-                        bg_resp = requests.post(
-                            "https://api.remove.bg/v1.0/removebg",
-                            data={"image_url": outfit_url, "size": "full",
-                                  "format": "png", "type": "person"},
-                            headers={"X-Api-Key": REMOVE_BG_API_KEY},
-                            timeout=20,
-                        )
-                        if bg_resp.status_code == 200:
-                            raw_img = Image.open(BytesIO(bg_resp.content)).convert("RGBA")
-                            print(f"[n8n-download] Outfit + bg removal done: {raw_img.size}")
-                        else:
-                            print(f"[n8n-download] BG removal failed ({bg_resp.status_code}), using outfit image as-is")
-                            raw_img = Image.open(BytesIO(outfit_bytes)).convert("RGBA")
+                # Use Cloudinary background_removal (more reliable than remove.bg)
+                print(f"[n8n-download] Removing bg from outfit-swapped image via Cloudinary...", flush=True)
+                outfit_upload = cloudinary.uploader.upload(
+                    BytesIO(outfit_bytes), resource_type="image"
+                )
+                outfit_pid = outfit_upload.get("public_id")
+                if outfit_pid:
+                    bg_removed_url = cloudinary.utils.cloudinary_url(
+                        outfit_pid,
+                        transformation=[
+                            {"effect": "background_removal"},
+                            {"fetch_format": "png"},
+                        ],
+                    )[0]
+                    bg_resp = requests.get(bg_removed_url, timeout=30)
+                    if bg_resp.status_code == 200 and len(bg_resp.content) > 1000:
+                        raw_img = Image.open(BytesIO(bg_resp.content)).convert("RGBA")
+                        print(f"[n8n-download] Outfit + bg removal done: {raw_img.size}", flush=True)
+                    else:
+                        print(f"[n8n-download] Cloudinary bg removal failed ({bg_resp.status_code}), using outfit as-is", flush=True)
+                        raw_img = Image.open(BytesIO(outfit_bytes)).convert("RGBA")
                 else:
                     raw_img = Image.open(BytesIO(outfit_bytes)).convert("RGBA")
         except Exception as e:
