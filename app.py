@@ -1283,7 +1283,7 @@ def api_job_download(job_id):
     except (KeyError, IndexError):
         outfit = "none"
 
-    if outfit and outfit != "none" and GEMINI_API_KEY:
+    if outfit and outfit != "none":
         print(f"[n8n-download] Outfit requested: {outfit}", flush=True)
         try:
             # Download original image for outfit swap (needs full context)
@@ -1318,9 +1318,9 @@ def api_job_download(job_id):
                             print(f"[n8n-download] Outfit + bg removal done: {raw_img.size}")
                         else:
                             print(f"[n8n-download] BG removal failed ({bg_resp.status_code}), using outfit image as-is")
-                            raw_img = Image.open(BytesIO(outfit_bytes))
+                            raw_img = Image.open(BytesIO(outfit_bytes)).convert("RGBA")
                 else:
-                    raw_img = Image.open(BytesIO(outfit_bytes))
+                    raw_img = Image.open(BytesIO(outfit_bytes)).convert("RGBA")
         except Exception as e:
             print(f"[n8n-download] Outfit swap error: {e}, continuing without outfit")
 
