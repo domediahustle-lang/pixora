@@ -1021,6 +1021,65 @@ def log_job(
 # ---------------------------------------------------------------------------
 
 
+@app.route("/api/outfit-prep", methods=["POST"])
+def api_outfit_prep():
+    """Upload image to Cloudinary and return the gen_replace transformation URL.
+
+    This is a lightweight endpoint (~2s) that only does the Cloudinary upload.
+    The actual AI outfit swap happens when the browser fetches the returned URL
+    directly from Cloudinary, avoiding Vercel's 10s function timeout.
+    """
+    aid = session.get("account_id")
+    if not aid:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    file = request.files.get("image")
+    if not file:
+        return jsonify({"error": "No image uploaded"}), 400
+
+    outfit_type = request.form.get("outfit", "none")
+    if outfit_type not in OUTFIT_CLOUDINARY:
+        return jsonify({"error": f"Unknown outfit: {outfit_type}"}), 400
+
+    img_bytes = file.read()
+    if len(img_bytes) < 500:
+        return jsonify({"error": "Image too small"}), 400
+
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    if not cloud_name or not os.getenv("CLOUDINARY_API_KEY"):
+        return jsonify({"error": "Cloudinary not configured"}), 503
+
+    try:
+        # Upload original image to Cloudinary (~1-2s)
+        upload_result = cloudinary.uploader.upload(
+            BytesIO(img_bytes), resource_type="image"
+        )
+        public_id = upload_result.get("public_id")
+        if not public_id:
+            raise ValueError("Upload failed — no public_id")
+
+        # Build gen_replace transformation URL (instant — no API call)
+        effect = f"gen_replace:{OUTFIT_CLOUDINARY[outfit_type]}"
+        transformed_url = cloudinary.utils.cloudinary_url(
+            public_id,
+            transformation=[
+                {"effect": effect},
+                {"quality": "auto:best"},
+                {"fetch_format": "png"},
+            ],
+        )[0]
+
+        print(f"[outfit-prep] Uploaded {public_id}, outfit={outfit_type}", flush=True)
+        return jsonify({
+            "transformed_url": transformed_url,
+            "public_id": public_id,
+        })
+
+    except Exception as e:
+        print(f"[outfit-prep] Error: {e}", flush=True)
+        return jsonify({"error": "Upload failed"}), 500
+
+
 @app.route("/api/job/create", methods=["POST"])
 def api_job_create():
     """Upload image to Cloudinary, create job, trigger n8n webhook."""

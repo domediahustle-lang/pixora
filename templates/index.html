@@ -2838,35 +2838,82 @@
       $('processProgressBar').style.width = progress + '%';
     }, 800);
 
-    const fd = new FormData();
-    fd.append('image_0', finalFile);
-    fd.append('copies_0', state.copies);
-    fd.append('template', state.template);
-    fd.append('width', state.frameW);
-    fd.append('height', state.frameH);
-    fd.append('spacing', state.spacing);
-    fd.append('border', state.border);
-    fd.append('bg_r', state.bgR);
-    fd.append('bg_g', state.bgG);
-    fd.append('bg_b', state.bgB);
-    fd.append('outfit', state.outfit || 'none');
-    fd.append('paper_size', state.paperSize);
-    fd.append('pre_cropped', state.croppedBlob ? '1' : '0');
-
-    // ── GO DIRECT TO SYNC PIPELINE ──
-    // n8n async pipeline is unreliable (free tier auto-deactivates).
-    // Sync /process is the stable path for Vercel deployment.
-    // Outfit swap is skipped — Cloudinary gen_replace takes 5-8s alone,
-    // exceeding Vercel's 10s serverless function limit.
-    clearInterval(msgTimer);
-    clearInterval(progTimer);
     const hasOutfit = state.outfit && state.outfit !== 'none';
-    if (hasOutfit) {
-      showToast('Outfit feature is temporarily unavailable. Processing without outfit.', 'info');
-    }
-    return doGenerateSync(photo, finalFile, true);
 
-    // n8n async pipeline disabled — see git history to re-enable
+    try {
+      // ── OUTFIT SWAP (two-step: server prep + browser fetch) ──
+      // Step 1: Server uploads to Cloudinary, returns gen_replace URL (~2s)
+      // Step 2: Browser fetches the AI-transformed image from Cloudinary (~5-15s)
+      // This avoids Vercel's 10s function timeout by splitting the work.
+      if (hasOutfit) {
+        $('processingMsg').textContent = 'Uploading for outfit swap…';
+
+        // Step 1: Quick server call to upload + get transformation URL
+        const prepFd = new FormData();
+        prepFd.append('image', finalFile);
+        prepFd.append('outfit', state.outfit);
+
+        const prepResp = await fetch('/api/outfit-prep', {
+          method: 'POST', body: prepFd, credentials: 'same-origin'
+        });
+
+        if (prepResp.status === 401 || prepResp.status === 403) {
+          showToast('Session expired. Please sign in again.', 'error');
+          setTimeout(() => { window.location.href = '/auth/login?next=/'; }, 1200);
+          clearInterval(msgTimer); clearInterval(progTimer);
+          return resetDownloadUI();
+        }
+
+        if (prepResp.ok) {
+          const { transformed_url } = await prepResp.json();
+          console.log('[outfit] Got transformation URL, fetching from Cloudinary…');
+          $('processingMsg').textContent = 'AI is changing outfit…';
+          progress = 30;
+
+          // Step 2: Browser fetches the gen_replace result directly from Cloudinary
+          // This can take 5-15s but it's a browser→Cloudinary request, no server timeout
+          try {
+            const outfitResp = await fetch(transformed_url, { mode: 'cors' });
+            if (outfitResp.ok) {
+              const outfitBlob = await outfitResp.blob();
+              if (outfitBlob.size > 1000) {
+                // Success! Use the outfit-swapped image for /process
+                finalFile = new File([outfitBlob], 'outfit.png', { type: 'image/png' });
+                console.log(`[outfit] Got outfit-swapped image: ${outfitBlob.size} bytes`);
+                $('processingMsg').textContent = 'Outfit applied! Removing background…';
+                progress = 55;
+              } else {
+                console.warn('[outfit] Cloudinary returned tiny image, using original');
+                showToast('Outfit swap returned empty result, using original photo.', 'info');
+              }
+            } else {
+              console.warn('[outfit] Cloudinary fetch failed:', outfitResp.status);
+              showToast('Outfit swap failed, processing with original photo.', 'info');
+            }
+          } catch (fetchErr) {
+            console.warn('[outfit] Browser fetch error:', fetchErr);
+            showToast('Outfit swap failed, processing with original photo.', 'info');
+          }
+        } else {
+          const prepErr = await prepResp.json().catch(() => ({}));
+          console.warn('[outfit] Prep failed:', prepErr.error);
+          showToast('Outfit service unavailable, processing with original photo.', 'info');
+        }
+      }
+
+      // ── SEND TO /process (bg removal + PDF generation, ~5s) ──
+      // outfit=none because we already applied it client-side above
+      clearInterval(msgTimer);
+      clearInterval(progTimer);
+      return doGenerateSync(photo, finalFile, true); // skipOutfit=true — already handled
+
+    } catch(err) {
+      clearInterval(msgTimer);
+      clearInterval(progTimer);
+      console.error('[generate] Error:', err);
+      showToast(err.message || 'Processing failed. Please try again.', 'error');
+      resetDownloadUI();
+    }
   }
 
   /* ── SYNC FALLBACK (old pipeline, used when n8n is disabled) ── */
