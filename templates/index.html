@@ -2884,7 +2884,7 @@
       console.log('[n8n] Job created:', job_id);
 
       // ── POLL FOR COMPLETION ──
-      const MAX_POLL_MS = 120000; // 2 minute timeout
+      const MAX_POLL_MS = 35000; // 35s — then auto-fallback to sync pipeline
       const POLL_INTERVAL = 2500;
       const startTime = Date.now();
 
@@ -2976,6 +2976,15 @@
     } catch(err) {
       clearInterval(msgTimer);
       clearInterval(progTimer);
+      console.warn('[n8n] Pipeline failed/timed out:', err.message);
+
+      // ── AUTO-FALLBACK to sync pipeline when n8n fails ──
+      if (err.message && err.message.includes('timed out')) {
+        console.log('[n8n] Falling back to sync /process pipeline…');
+        showToast('Switching to backup processing…', 'info');
+        return doGenerateSync(photo, finalFile);
+      }
+
       console.error('[n8n] Generate error:', err);
       showToast(err.message || 'Processing failed. Please try again.', 'error');
       resetDownloadUI();
