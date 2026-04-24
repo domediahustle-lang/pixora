@@ -2853,146 +2853,24 @@
     fd.append('paper_size', state.paperSize);
     fd.append('pre_cropped', state.croppedBlob ? '1' : '0');
 
-    try {
-      // ── TRY n8n ASYNC PIPELINE ──
-      const createResp = await fetch('/api/job/create', {
-        method: 'POST', body: fd, credentials: 'same-origin'
-      });
-
-      if (createResp.status === 401 || createResp.status === 403) {
-        showToast('Session expired. Please sign in again.', 'error');
-        setTimeout(() => { window.location.href = '/auth/login?next=/'; }, 1200);
-        clearInterval(msgTimer); clearInterval(progTimer);
-        return resetDownloadUI();
-      }
-
-      // If n8n not enabled (503), fall back to old sync pipeline
-      if (createResp.status === 503) {
-        console.log('n8n not enabled — falling back to sync /process');
-        clearInterval(msgTimer); clearInterval(progTimer);
-        return doGenerateSync(photo, finalFile);
-      }
-
-      if (!createResp.ok) {
-        const err = await createResp.json().catch(() => ({}));
-        showToast(err.error || 'Could not start processing.', 'error');
-        clearInterval(msgTimer); clearInterval(progTimer);
-        return resetDownloadUI();
-      }
-
-      const { job_id } = await createResp.json();
-      console.log('[n8n] Job created:', job_id);
-
-      // ── POLL FOR COMPLETION ──
-      const MAX_POLL_MS = 35000; // 35s — then auto-fallback to sync pipeline
-      const POLL_INTERVAL = 2500;
-      const startTime = Date.now();
-
-      const pollResult = await new Promise((resolve, reject) => {
-        const poller = setInterval(async () => {
-          if (Date.now() - startTime > MAX_POLL_MS) {
-            clearInterval(poller);
-            reject(new Error('Processing timed out. Please try again.'));
-            return;
-          }
-          try {
-            const statusResp = await fetch(`/api/job/${job_id}/status`, {
-              credentials: 'same-origin'
-            });
-            if (!statusResp.ok) return; // Retry on network error
-            const data = await statusResp.json();
-
-            if (data.status === 'done') {
-              clearInterval(poller);
-              resolve(data);
-            } else if (data.status === 'error') {
-              clearInterval(poller);
-              reject(new Error(data.error_message || 'Processing failed.'));
-            }
-            // else: still processing, keep polling
-          } catch (e) {
-            // Network error — keep polling
-            console.warn('[n8n] Poll error:', e);
-          }
-        }, POLL_INTERVAL);
-      });
-
-      console.log('[n8n] Job done! Generating sheet…');
-      $('processingMsg').textContent = 'Building print layout…';
-      progress = 92;
-      $('processProgressBar').style.width = '92%';
-
-      // ── DOWNLOAD PDF SHEET ──
-      const dlResp = await fetch(`/api/job/${job_id}/download`, {
-        method: 'POST', credentials: 'same-origin'
-      });
-
-      clearInterval(msgTimer);
-      clearInterval(progTimer);
-      $('processProgressBar').style.width = '100%';
-
-      if (!dlResp.ok) {
-        const err = await dlResp.json().catch(() => ({}));
-        showToast(err.error || 'Could not generate sheet.', 'error');
-        return resetDownloadUI();
-      }
-
-      const blob = await dlResp.blob();
-      state.pdfBlobUrl = URL.createObjectURL(blob);
-
-      // Generate single-photo download from result
-      state.photoFormat = state.format === 'png' ? 'png' : 'jpg';
-      if (pollResult.result_url) {
-        try {
-          const photoImg = new Image();
-          photoImg.crossOrigin = 'anonymous';
-          photoImg.onload = () => {
-            const canvas = document.createElement('canvas');
-            canvas.width = photoImg.naturalWidth;
-            canvas.height = photoImg.naturalHeight;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(photoImg, 0, 0);
-            const mime = state.photoFormat === 'png' ? 'image/png' : 'image/jpeg';
-            canvas.toBlob(photoBlob => {
-              if (photoBlob) {
-                state.photoBlobUrl = URL.createObjectURL(photoBlob);
-                $('downloadPhotoBtn').disabled = false;
-              }
-            }, mime, 0.95);
-          };
-          photoImg.src = pollResult.result_url;
-        } catch(e) { /* fallback — PDF still works */ }
-      }
-
-      setTimeout(() => {
-        $('processingWrap').classList.remove('visible');
-        $('resultWrap').classList.add('visible');
-        $('pdfEmbed').src = state.pdfBlobUrl;
-        $('pdfEmbed').style.display = 'block';
-        updatePrintPreview();
-        saveBgPref();
-      }, 400);
-
-    } catch(err) {
-      clearInterval(msgTimer);
-      clearInterval(progTimer);
-      console.warn('[n8n] Pipeline failed/timed out:', err.message);
-
-      // ── AUTO-FALLBACK to sync pipeline when n8n fails ──
-      if (err.message && err.message.includes('timed out')) {
-        console.log('[n8n] Falling back to sync /process pipeline…');
-        showToast('Switching to backup processing…', 'info');
-        return doGenerateSync(photo, finalFile);
-      }
-
-      console.error('[n8n] Generate error:', err);
-      showToast(err.message || 'Processing failed. Please try again.', 'error');
-      resetDownloadUI();
+    // ── GO DIRECT TO SYNC PIPELINE ──
+    // n8n async pipeline is unreliable (free tier auto-deactivates).
+    // Sync /process is the stable path for Vercel deployment.
+    // Outfit swap is skipped — Cloudinary gen_replace takes 5-8s alone,
+    // exceeding Vercel's 10s serverless function limit.
+    clearInterval(msgTimer);
+    clearInterval(progTimer);
+    const hasOutfit = state.outfit && state.outfit !== 'none';
+    if (hasOutfit) {
+      showToast('Outfit feature is temporarily unavailable. Processing without outfit.', 'info');
     }
+    return doGenerateSync(photo, finalFile, true);
+
+    // n8n async pipeline disabled — see git history to re-enable
   }
 
   /* ── SYNC FALLBACK (old pipeline, used when n8n is disabled) ── */
-  async function doGenerateSync(photo, finalFile) {
+  async function doGenerateSync(photo, finalFile, skipOutfit = false) {
     $('downloadSetupWrap').style.display = 'none';
     $('processingWrap').classList.add('visible');
     $('resultWrap').classList.remove('visible');
@@ -3021,7 +2899,7 @@
     fd.append('bg_r', state.bgR);
     fd.append('bg_g', state.bgG);
     fd.append('bg_b', state.bgB);
-    fd.append('outfit', state.outfit || 'none');
+    fd.append('outfit', skipOutfit ? 'none' : (state.outfit || 'none'));
     fd.append('paper_size', state.paperSize);
     fd.append('pre_cropped', state.croppedBlob ? '1' : '0');
 
