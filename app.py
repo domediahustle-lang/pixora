@@ -1062,6 +1062,7 @@ def api_outfit_prep():
         effect = f"gen_replace:{OUTFIT_CLOUDINARY[outfit_type]}"
         transformed_url = cloudinary.utils.cloudinary_url(
             public_id,
+            secure=True,
             transformation=[
                 {"effect": effect},
                 {"quality": "auto:best"},

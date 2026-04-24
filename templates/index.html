@@ -2865,15 +2865,20 @@
         }
 
         if (prepResp.ok) {
-          const { transformed_url } = await prepResp.json();
-          console.log('[outfit] Got transformation URL, fetching from Cloudinary…');
+          const prepData = await prepResp.json();
+          // Ensure HTTPS — browsers block http:// from https:// pages (mixed content)
+          let transformed_url = prepData.transformed_url;
+          if (transformed_url && transformed_url.startsWith('http://')) {
+            transformed_url = transformed_url.replace('http://', 'https://');
+          }
+          console.log('[outfit] Got transformation URL:', transformed_url);
           $('processingMsg').textContent = 'AI is changing outfit…';
           progress = 30;
 
           // Step 2: Browser fetches the gen_replace result directly from Cloudinary
           // This can take 5-15s but it's a browser→Cloudinary request, no server timeout
           try {
-            const outfitResp = await fetch(transformed_url, { mode: 'cors' });
+            const outfitResp = await fetch(transformed_url);
             if (outfitResp.ok) {
               const outfitBlob = await outfitResp.blob();
               if (outfitBlob.size > 1000) {
