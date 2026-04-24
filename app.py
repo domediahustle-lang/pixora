@@ -2,7 +2,7 @@ from flask import (
     Flask, request, render_template, make_response,
     session, redirect, url_for, jsonify,
 )
-from PIL import Image, ImageOps, ImageEnhance
+from PIL import Image, ImageOps, ImageEnhance, ImageStat
 from io import BytesIO
 
 # OpenCV and NumPy removed for Vercel slug size limits
@@ -73,7 +73,7 @@ def safe_next(raw: str | None) -> str:
 
 @app.route("/api/health/db")
 def api_health_db():
-    """Debug: confirms Turso env (not values) — open without logging in."""
+    """Debug: confirms Turso env (not values)  -- open without logging in."""
     return jsonify(db_health_info())
 
 
@@ -408,7 +408,151 @@ def _enhance_subject(img: Image.Image) -> Image.Image:
     return img
 
 
+def _auto_face_lighting(img: Image.Image, face_box: dict | None = None) -> Image.Image:
+    """Analyze face brightness and apply gentle correction if underexposed.
+
+    Uses Pillow-only operations (no NumPy/CV2). Returns the image
+    unchanged when lighting is already adequate (face L_mean >= 130).
+    """
+    w, h = img.size
+
+    # ── 1. Extract face region for analysis ──
+    if face_box and face_box.get("width", 0) > 0:
+        fx = int(face_box.get("left", 0))
+        fy = int(face_box.get("top", 0))
+        fw = int(face_box.get("width", w * 0.4))
+        fh = int(face_box.get("height", h * 0.4))
+        crop_box = (max(0, fx), max(0, fy), min(w, fx + fw), min(h, fy + fh))
+    else:
+        # No face bbox  -- use center 50% of image as proxy
+        cx, cy = w // 2, h // 2
+        rw, rh = int(w * 0.25), int(h * 0.25)
+        crop_box = (max(0, cx - rw), max(0, cy - rh),
+                    min(w, cx + rw), min(h, cy + rh))
+
+    face_crop = img.crop(crop_box)
+
+    # ── 2. Measure luminance of face region ──
+    gray = face_crop.convert("L")
+    stat = ImageStat.Stat(gray)
+    L_mean = stat.mean[0]
+
+    # ── 3. Decide correction level ──
+    if L_mean >= 130:
+        print(f"[lighting] Face L={L_mean:.0f}  -- well-lit, skipping", flush=True)
+        return img
+
+    # Interpolate correction strength: darker face -> stronger lift
+    t = max(0.0, min(1.0, (L_mean - 40) / 90.0))  # 0=very dark, 1=almost OK
+    gamma = 0.72 + t * 0.23              # 0.72 (darkest) -> 0.95 (mildest)
+    brightness_factor = 1.20 - t * 0.12  # 1.20 -> 1.08
+    contrast_factor = 1.08 - t * 0.04    # 1.08 -> 1.04
+
+    print(f"[lighting] Face L={L_mean:.0f}  -- correcting (gamma={gamma:.2f})", flush=True)
+
+    # ── 4. Gamma correction LUT (exponent < 1 lifts shadows) ──
+    lut = [min(255, int((i / 255.0) ** gamma * 255)) for i in range(256)]
+    corrected = img.convert("RGB")
+    channels = corrected.split()
+    corrected = Image.merge("RGB", [ch.point(lut) for ch in channels])
+
+    # ── 5. Subtle brightness + contrast ──
+    corrected = ImageEnhance.Brightness(corrected).enhance(brightness_factor)
+    corrected = ImageEnhance.Contrast(corrected).enhance(contrast_factor)
+
+    # ── 6. Safety clamp  -- prevent over-brightening ──
+    check_face = corrected.crop(crop_box).convert("L")
+    new_mean = ImageStat.Stat(check_face).mean[0]
+    if new_mean > 200:
+        # Too bright  -- weaker correction
+        weaker_gamma = (gamma + 1.0) / 2.0
+        lut2 = [min(255, int((i / 255.0) ** weaker_gamma * 255)) for i in range(256)]
+        corrected = img.convert("RGB")
+        channels = corrected.split()
+        corrected = Image.merge("RGB", [ch.point(lut2) for ch in channels])
+        corrected = ImageEnhance.Brightness(corrected).enhance(
+            1.0 + (brightness_factor - 1.0) * 0.4
+        )
+        new_mean = ImageStat.Stat(corrected.crop(crop_box).convert("L")).mean[0]
+
+    print(f"[lighting] Face L: {L_mean:.0f} -> {new_mean:.0f}", flush=True)
+    return corrected
+
+
 # Face alignment removed to support serverless deployment
+
+def _has_transparency(img: Image.Image) -> bool:
+    """Check if an RGBA image has any actual transparent pixels."""
+    if img.mode != "RGBA":
+        return False
+    extrema = img.getextrema()
+    if len(extrema) >= 4:
+        # extrema[3] is the (min, max) of the alpha channel
+        alpha_min, _ = extrema[3]
+        return alpha_min < 255
+    return False
+
+
+def _remove_background_api(image_bytes: bytes, source_url: str = None) -> bytes | None:
+    """
+    Tries remove.bg first, then Cloudinary background removal.
+    Returns bytes of the PNG result or None if both fail.
+    """
+    # 1. Try remove.bg (Primary)
+    if REMOVE_BG_API_KEY:
+        try:
+            print(f"[bg-api] Trying remove.bg (url={bool(source_url)})...", flush=True)
+            if source_url:
+                resp = requests.post(
+                    "https://api.remove.bg/v1.0/removebg",
+                    data={"image_url": source_url, "size": "auto", "format": "png", "type": "person"},
+                    headers={"X-Api-Key": REMOVE_BG_API_KEY},
+                    timeout=25,
+                )
+            else:
+                resp = requests.post(
+                    "https://api.remove.bg/v1.0/removebg",
+                    files={"image_file": image_bytes},
+                    data={"size": "auto", "format": "png", "type": "person"},
+                    headers={"X-Api-Key": REMOVE_BG_API_KEY},
+                    timeout=25,
+                )
+            
+            if resp.status_code == 200 and len(resp.content) > 1000:
+                print(f"[bg-api] remove.bg success ({len(resp.content)} bytes)", flush=True)
+                return resp.content
+            else:
+                print(f"[bg-api] remove.bg failed ({resp.status_code}): {resp.text[:100]}", flush=True)
+        except Exception as e:
+            print(f"[bg-api] remove.bg error: {e}", flush=True)
+
+    # 2. Try Cloudinary (Fallback)
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    if cloud_name and os.getenv("CLOUDINARY_API_KEY"):
+        try:
+            print("[bg-api] Trying Cloudinary background_removal fallback...", flush=True)
+            upload_result = cloudinary.uploader.upload(
+                BytesIO(image_bytes), resource_type="image"
+            )
+            pid = upload_result.get("public_id")
+            if pid:
+                url = cloudinary.utils.cloudinary_url(
+                    pid,
+                    transformation=[
+                        {"effect": "background_removal"},
+                        {"fetch_format": "png"},
+                    ],
+                )[0]
+                resp = requests.get(url, timeout=35)
+                if resp.status_code == 200 and len(resp.content) > 1000:
+                    print(f"[bg-api] Cloudinary success ({len(resp.content)} bytes)", flush=True)
+                    return resp.content
+                else:
+                    print(f"[bg-api] Cloudinary failed ({resp.status_code})", flush=True)
+        except Exception as e:
+            print(f"[bg-api] Cloudinary error: {e}", flush=True)
+
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -490,7 +634,7 @@ def _center_subject_in_passport_frame(
     # ── 4. US PASSPORT BIOMETRIC PARAMETERS ──
     # Frame: 2×2 inches = 51×51mm
     # Head: 25–35mm = 50–69% of frame height
-    # Eyes from bottom: 28–35mm → from top: 31.4–45.1%
+    # Eyes from bottom: 28–35mm -> from top: 31.4–45.1%
     # At 68%: matches US passport reference photo (tight crop)
     TARGET_HEAD_RATIO = 0.68  # tight crop matching US passport reference
     MIN_HEAD_RATIO    = 0.50
@@ -524,7 +668,7 @@ def _center_subject_in_passport_frame(
     elif eye_from_top > MAX_EYE_TOP:
         crop_top = eye_y - MAX_EYE_TOP * crop_h
 
-    # 6d. Head ratio clamp — NEVER outside 50-69%
+    # 6d. Head ratio clamp  -- NEVER outside 50-69%
     actual_ratio = head_h / crop_h
     if actual_ratio > MAX_HEAD_RATIO:
         crop_h = head_h / MAX_HEAD_RATIO
@@ -544,7 +688,7 @@ def _center_subject_in_passport_frame(
     paste_x = int(frame_w / 2.0 - face_cx * scale)
     paste_y = int(-crop_top * scale)
 
-    # Horizontal clamping — keep subject within frame bounds
+    # Horizontal clamping  -- keep subject within frame bounds
     # Prevent face from being pushed to one side with bg-fill on the other
     max_overshoot = int(frame_w * 0.05)  # allow at most 5% bg-fill per side
     if paste_x > max_overshoot:
@@ -597,7 +741,7 @@ def _apply_outfit_cloudinary(image_bytes: bytes, outfit_type: str) -> bytes:
 
     cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
     if not cloud_name or not os.getenv("CLOUDINARY_API_KEY"):
-        print("[outfit] Cloudinary not configured — skipping.", flush=True)
+        print("[outfit] Cloudinary not configured  -- skipping.", flush=True)
         return image_bytes
 
     try:
@@ -607,7 +751,7 @@ def _apply_outfit_cloudinary(image_bytes: bytes, outfit_type: str) -> bytes:
         )
         public_id = upload_result.get("public_id")
         if not public_id:
-            raise ValueError("Upload failed — no public_id")
+            raise ValueError("Upload failed  -- no public_id")
 
         # Apply gen_replace transformation
         effect = f"gen_replace:{OUTFIT_CLOUDINARY[outfit_type]}"
@@ -787,7 +931,7 @@ def _smart_precrop(img_bytes: bytes, face_box: dict, input_type: str) -> bytes:
     buf = BytesIO()
     cropped.save(buf, format="PNG")
     buf.seek(0)
-    print(f"Pre-crop: {input_type} {iW}×{iH} → {cropped.width}×{cropped.height}")
+    print(f"Pre-crop: {input_type} {iW}×{iH} -> {cropped.width}×{cropped.height}")
     return buf.getvalue()
 
 
@@ -810,7 +954,7 @@ def process_single_image(
             pre_face = _analyze_face(np.array(pre_img))
             if pre_face and abs(pre_face["yaw"]) > _YAW_REJECT_THRESHOLD:
                 raise ValueError(
-                    f"side_facing:{pre_face['yaw']:.0f}deg — please upload a front-facing photo"
+                    f"side_facing:{pre_face['yaw']:.0f}deg  -- please upload a front-facing photo"
                 )
         except ValueError:
             raise
@@ -824,7 +968,7 @@ def process_single_image(
     # ═══════════════════════════════════════════════════════════════════
     # PRE-CROPPED FAST PATH: Frontend already framed the image.
     # Only do bg removal (preserving canvas), then composite onto bg color.
-    # Skip Cloudinary gen_restore/rotation/upscale — they can shift the subject.
+    # Skip Cloudinary gen_restore/rotation/upscale  -- they can shift the subject.
     # ═══════════════════════════════════════════════════════════════════
     if pre_cropped:
         # Load the image (it might have an outfit applied already)
@@ -832,41 +976,32 @@ def process_single_image(
         orig_w, orig_h = orig_img.size
         print(f"[pre_cropped] input={orig_w}x{orig_h}, target={frame_w}x{frame_h}")
 
-        if REMOVE_BG_API_KEY:
-            response = requests.post(
-                "https://api.remove.bg/v1.0/removebg",
-                files={"image_file": input_image_bytes},
-                data={"size": "full"},  # Preserve exact canvas dimensions
-                headers={"X-Api-Key": REMOVE_BG_API_KEY},
-            )
-            if response.status_code == 200:
-                cutout = _to_rgba_cutout(Image.open(BytesIO(response.content)))
-                # CRITICAL: If remove.bg resized the image, we MUST restore its canvas
-                # to match orig_img to maintain the user's framing geometry.
-                if cutout.size != (orig_w, orig_h):
-                    print(f"[pre_cropped] remove.bg changed size: {cutout.size} -> restoring {orig_w}x{orig_h}")
-                    # If it's a minor difference, resize is fine. 
-                    # If it's a major difference, it might be a crop-to-subject.
-                    if abs(cutout.width/cutout.height - orig_w/orig_h) < 0.01:
-                        cutout = cutout.resize((orig_w, orig_h), Image.LANCZOS)
-                    else:
-                        # Paste onto original sized canvas to avoid distortion
-                        new_canvas = Image.new("RGBA", (orig_w, orig_h), (0,0,0,0))
-                        # Center it as a best-effort guess if we don't know the offset
-                        new_canvas.paste(cutout, ((orig_w - cutout.width)//2, (orig_h - cutout.height)//2))
-                        cutout = new_canvas
-                
-                subject_rgb = cutout.convert("RGB")
-                alpha_mask = cutout.split()[3]
-            else:
-                print(f"[pre_cropped] remove.bg failed ({response.status_code}), using original")
-                subject_rgb = orig_img
-                alpha_mask = Image.new("L", orig_img.size, 255)
+        bg_bytes = _remove_background_api(input_image_bytes)
+        
+        if bg_bytes:
+            cutout = Image.open(BytesIO(bg_bytes)).convert("RGBA")
+            # CRITICAL: If the API resized the image, we MUST restore its canvas
+            # to match orig_img to maintain the user's framing geometry.
+            if cutout.size != (orig_w, orig_h):
+                print(f"[pre_cropped] API changed size: {cutout.size} -> restoring {orig_w}x{orig_h}")
+                if abs(cutout.width/cutout.height - orig_w/orig_h) < 0.01:
+                    cutout = cutout.resize((orig_w, orig_h), Image.LANCZOS)
+                else:
+                    # Paste onto original sized canvas to avoid distortion
+                    new_canvas = Image.new("RGBA", (orig_w, orig_h), (0,0,0,0))
+                    new_canvas.paste(cutout, ((orig_w - cutout.width)//2, (orig_h - cutout.height)//2))
+                    cutout = new_canvas
+            
+            subject_rgb = cutout.convert("RGB")
+            alpha_mask = cutout.split()[3]
         else:
+            print("[pre_cropped] Background removal failed, using original")
             subject_rgb = orig_img
             alpha_mask = Image.new("L", orig_img.size, 255)
 
-        # No enhancement filters applied — preserving original image quality
+        # Auto face lighting correction (subtle, only if underexposed)
+        subject_rgb = _auto_face_lighting(subject_rgb)
+
         # Scale to target frame size while preserving aspect ratio (it should already match)
         resized_rgb = subject_rgb.resize((frame_w, frame_h), Image.LANCZOS)
         resized_alpha = alpha_mask.resize((frame_w, frame_h), Image.LANCZOS)
@@ -885,94 +1020,87 @@ def process_single_image(
     orig_canvas_w, orig_canvas_h = _orig_input.size
     _orig_input.close()
 
-    if not REMOVE_BG_API_KEY:
-        print("REMOVE_BG_API_KEY missing. Using fallback (no background removal).")
+    bg_bytes = _remove_background_api(input_image_bytes)
+    if not bg_bytes:
+        print("Background removal failed or keys missing. Using fallback (no background removal).")
         cutout = Image.open(BytesIO(input_image_bytes)).convert("RGBA")
         alpha_cutout = Image.new("L", cutout.size, 255)
         enh_rgb = cutout.convert("RGB")
     else:
-        response = requests.post(
-            "https://api.remove.bg/v1.0/removebg",
-            files={"image_file": input_image_bytes},
-            data={"size": "auto"},
-            headers={"X-Api-Key": REMOVE_BG_API_KEY},
-        )
-        if response.status_code != 200:
-            print(f"remove.bg API failed ({response.status_code}). Using fallback.")
-            cutout = Image.open(BytesIO(input_image_bytes)).convert("RGBA")
-            alpha_cutout = Image.new("L", cutout.size, 255)
+        cutout = Image.open(BytesIO(bg_bytes)).convert("RGBA")
+        alpha_cutout = cutout.split()[3]
+
+    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+    if cloud_name and os.getenv("CLOUDINARY_API_KEY"):
+        try:
+            buffer = BytesIO()
+            cutout.save(buffer, format="PNG")
+            buffer.seek(0)
+            upload_result = cloudinary.uploader.upload(
+                buffer,
+                resource_type="image",
+                detection="adv_face",
+                faces=True
+            )
+            
+            faces = upload_result.get("faces", [])
+            if len(faces) > 1:
+                raise ValueError("Multiple faces detected. Please use a single portrait.")
+            
+            face_data = upload_result.get("info", {}).get("detection", {}).get("adv_face", {}).get("data", [])
+            rotation_angle = 0
+            face_box = None
+            if face_data and len(face_data) > 0:
+                first_face = face_data[0]
+                face_box = first_face.get("bounding_box", {})
+                attributes = first_face.get("attributes", {})
+                if attributes.get("blur", {}).get("value", 0) > 0.5:
+                    raise ValueError("Image is too blurry. Please upload a sharper photo.")
+                
+                head_pose = first_face.get("head_pose", {})
+                rotation_angle = head_pose.get("roll", 0)
+                
+                if abs(head_pose.get("yaw", 0)) > 45:
+                    raise ValueError("Face is turned too much. Please use a front-facing photo.")
+
+            image_url = upload_result.get("secure_url")
+            public_id = upload_result.get("public_id")
+            if not image_url:
+                raise ValueError("cloudinary_upload_failed")
+
+            transformations = [
+                {"effect": "gen_restore"}
+            ]
+            if abs(rotation_angle) > 1:
+                transformations.append({"angle": -rotation_angle})
+            
+            if _needs_upscale(face_box, cutout):
+                transformations.append({"effect": "upscale"})
+                print("AI upscale applied  -- small face region detected.")
+            
+            enhanced_url = cloudinary.utils.cloudinary_url(
+                public_id,
+                transformation=transformations + [
+                    {"quality": "auto:best"},
+                    {"fetch_format": "png"}
+                ],
+            )[0]
+            enhanced_img_data = requests.get(enhanced_url).content
+            enh = Image.open(BytesIO(enhanced_img_data))
+            enh_rgb = enh.convert("RGB")
+        except Exception as e:
+            print(f"Cloudinary enhancement failed: {e}. Using unenhanced image.")
             enh_rgb = cutout.convert("RGB")
-        else:
-            cutout = _to_rgba_cutout(Image.open(BytesIO(response.content)))
-            alpha_cutout = cutout.split()[3]
-
-            cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
-            if cloud_name and os.getenv("CLOUDINARY_API_KEY"):
-                try:
-                    buffer = BytesIO()
-                    cutout.save(buffer, format="PNG")
-                    buffer.seek(0)
-                    upload_result = cloudinary.uploader.upload(
-                        buffer,
-                        resource_type="image",
-                        detection="adv_face",
-                        faces=True
-                    )
-                    
-                    faces = upload_result.get("faces", [])
-                    if len(faces) > 1:
-                        raise ValueError("Multiple faces detected. Please use a single portrait.")
-                    
-                    face_data = upload_result.get("info", {}).get("detection", {}).get("adv_face", {}).get("data", [])
-                    rotation_angle = 0
-                    face_box = None
-                    if face_data and len(face_data) > 0:
-                        first_face = face_data[0]
-                        face_box = first_face.get("bounding_box", {})
-                        attributes = first_face.get("attributes", {})
-                        if attributes.get("blur", {}).get("value", 0) > 0.5:
-                            raise ValueError("Image is too blurry. Please upload a sharper photo.")
-                        
-                        head_pose = first_face.get("head_pose", {})
-                        rotation_angle = head_pose.get("roll", 0)
-                        
-                        if abs(head_pose.get("yaw", 0)) > 45:
-                            raise ValueError("Face is turned too much. Please use a front-facing photo.")
-
-                    image_url = upload_result.get("secure_url")
-                    public_id = upload_result.get("public_id")
-                    if not image_url:
-                        raise ValueError("cloudinary_upload_failed")
-
-                    transformations = [
-                        {"effect": "gen_restore"}
-                    ]
-                    if abs(rotation_angle) > 1:
-                        transformations.append({"angle": -rotation_angle})
-                    
-                    if _needs_upscale(face_box, cutout):
-                        transformations.append({"effect": "upscale"})
-                        print("AI upscale applied — small face region detected.")
-                    
-                    enhanced_url = cloudinary.utils.cloudinary_url(
-                        public_id,
-                        transformation=transformations + [
-                            {"quality": "auto:best"},
-                            {"fetch_format": "png"}
-                        ],
-                    )[0]
-                    enhanced_img_data = requests.get(enhanced_url).content
-                    enh = Image.open(BytesIO(enhanced_img_data))
-                    enh_rgb = enh.convert("RGB")
-                except Exception as e:
-                    print(f"Cloudinary enhancement failed: {e}. Using unenhanced image.")
-                    enh_rgb = cutout.convert("RGB")
-            else:
-                print("Cloudinary credentials missing. Skipping enhancement.")
-                enh_rgb = cutout.convert("RGB")
+    else:
+        print("Cloudinary credentials missing. Skipping enhancement.")
+        enh_rgb = cutout.convert("RGB")
     if alpha_cutout.size != enh_rgb.size:
         alpha_cutout = alpha_cutout.resize(enh_rgb.size, Image.LANCZOS)
-    
+
+    # Auto face lighting correction (uses face_box from Cloudinary if available)
+    _fb = locals().get("face_box")
+    enh_rgb = _auto_face_lighting(enh_rgb, face_box=_fb)
+
     f_data = locals().get("face_data")
 
     return _center_subject_in_passport_frame(
@@ -1056,9 +1184,9 @@ def api_outfit_prep():
         )
         public_id = upload_result.get("public_id")
         if not public_id:
-            raise ValueError("Upload failed — no public_id")
+            raise ValueError("Upload failed  -- no public_id")
 
-        # Build gen_replace transformation URL (instant — no API call)
+        # Build gen_replace transformation URL (instant  -- no API call)
         effect = f"gen_replace:{OUTFIT_CLOUDINARY[outfit_type]}"
         transformed_url = cloudinary.utils.cloudinary_url(
             public_id,
@@ -1129,7 +1257,7 @@ def api_job_create():
         )
         input_url = upload_result.get("secure_url")
         if not input_url:
-            raise ValueError("Upload failed — no URL returned")
+            raise ValueError("Upload failed  -- no URL returned")
     except Exception as e:
         print(f"[n8n] Cloudinary upload failed: {e}")
         return jsonify({"error": "Image upload failed"}), 500
@@ -1193,7 +1321,7 @@ def api_job_create():
                 db.commit()
             return jsonify({"error": "Processing service unavailable"}), 503
     except requests.exceptions.Timeout:
-        # n8n acknowledged but slow — job is still processing, that's OK
+        # n8n acknowledged but slow  -- job is still processing, that's OK
         print(f"[n8n] Webhook timed out (8s) -- n8n is processing asynchronously")
     except Exception as e:
         print(f"[n8n] Webhook failed: {e}")
@@ -1248,7 +1376,7 @@ def api_job_status(job_id):
 
 @app.route("/api/job/<job_id>/complete", methods=["POST"])
 def api_job_complete(job_id):
-    """n8n callback — sets job to done with result_url.
+    """n8n callback  -- sets job to done with result_url.
     Protected by X-N8N-Secret header (not session auth)."""
     # Verify secret
     provided_secret = request.headers.get("X-N8N-Secret", "")
@@ -1335,9 +1463,8 @@ def api_job_download(job_id):
     bg_b = row["bg_b"] if row["bg_b"] is not None else 255
     bg_rgb = (bg_r, bg_g, bg_b)
 
-    # ── AI OUTFIT SWAP (Gemini) ──
-    # If user selected an outfit, apply it to the ORIGINAL image first,
-    # then remove background from the outfit-swapped result.
+    # ── AI OUTFIT SWAP ──
+    # If user selected an outfit, apply it first.
     try:
         outfit = row["outfit"]
     except (KeyError, IndexError):
@@ -1346,75 +1473,59 @@ def api_job_download(job_id):
     if outfit and outfit != "none":
         print(f"[n8n-download] Outfit requested: {outfit}", flush=True)
         try:
-            # Download original image for outfit swap (needs full context)
+            # Get the best source for the outfit swap (original input is best)
             try:
                 orig_url = row["input_url"] or row["result_url"]
             except (KeyError, IndexError):
                 orig_url = row["result_url"]
 
-            orig_resp = requests.get(orig_url, timeout=10)
+            orig_resp = requests.get(orig_url, timeout=15)
             if orig_resp.status_code == 200:
-                # Apply Gemini outfit swap on original image
+                # Apply outfit (Cloudinary or Gemini)
                 outfit_bytes = _apply_outfit(orig_resp.content, outfit)
-
-                # Now remove background from the outfit-swapped image
-                # Use Cloudinary background_removal (more reliable than remove.bg)
-                print(f"[n8n-download] Removing bg from outfit-swapped image via Cloudinary...", flush=True)
-                outfit_upload = cloudinary.uploader.upload(
-                    BytesIO(outfit_bytes), resource_type="image"
-                )
-                outfit_pid = outfit_upload.get("public_id")
-                if outfit_pid:
-                    bg_removed_url = cloudinary.utils.cloudinary_url(
-                        outfit_pid,
-                        transformation=[
-                            {"effect": "background_removal"},
-                            {"fetch_format": "png"},
-                        ],
-                    )[0]
-                    bg_resp = requests.get(bg_removed_url, timeout=30)
-                    if bg_resp.status_code == 200 and len(bg_resp.content) > 1000:
-                        raw_img = Image.open(BytesIO(bg_resp.content)).convert("RGBA")
-                        print(f"[n8n-download] Outfit + bg removal done: {raw_img.size}", flush=True)
-                    else:
-                        print(f"[n8n-download] Cloudinary bg removal failed ({bg_resp.status_code}), using outfit as-is", flush=True)
-                        raw_img = Image.open(BytesIO(outfit_bytes)).convert("RGBA")
-                else:
-                    raw_img = Image.open(BytesIO(outfit_bytes)).convert("RGBA")
-        except Exception as e:
-            print(f"[n8n-download] Outfit swap error: {e}, continuing without outfit")
-
-    # ── FALLBACK BG REMOVAL ──
-    # If n8n returned a non-transparent image (RGB/JPEG), the remove.bg step
-    # in the workflow may have failed. Try server-side bg removal as fallback.
-    elif raw_img.mode != "RGBA" and REMOVE_BG_API_KEY:
-        print(f"[n8n-download] Result is {raw_img.mode}, attempting server-side bg removal...")
-        try:
-            # Prefer URL-based removal (faster, avoids re-upload)
-            try:
-                source_url = row["input_url"] or row["result_url"]
-            except (KeyError, IndexError):
-                source_url = row["result_url"]
-            bg_resp = requests.post(
-                "https://api.remove.bg/v1.0/removebg",
-                data={"image_url": source_url, "size": "full",
-                      "format": "png", "type": "person"},
-                headers={"X-Api-Key": REMOVE_BG_API_KEY},
-                timeout=20,
-            )
-            if bg_resp.status_code == 200:
-                raw_img = Image.open(BytesIO(bg_resp.content)).convert("RGBA")
-                print(f"[n8n-download] Server-side bg removal succeeded: {raw_img.mode} {raw_img.size}")
+                raw_img = Image.open(BytesIO(outfit_bytes))
+                print(f"[n8n-download] Outfit applied, result size: {raw_img.size}", flush=True)
             else:
-                body = bg_resp.text[:100]
-                print(f"[n8n-download] remove.bg returned {bg_resp.status_code}: {body}")
+                print(f"[n8n-download] Failed to get orig image for outfit: {orig_resp.status_code}")
         except Exception as e:
-            print(f"[n8n-download] Server-side bg removal error: {e}, using as-is")
+            print(f"[n8n-download] Outfit swap error: {e}")
+
+    # ── ENSURE BACKGROUND REMOVAL ──
+    # Check if the current raw_img (either from n8n or after outfit) needs background removal.
+    # It needs removal if it's not RGBA or if it's RGBA but fully opaque.
+    needs_bg_removal = (raw_img.mode != "RGBA") or (not _has_transparency(raw_img))
+    
+    if needs_bg_removal:
+        print(f"[n8n-download] Image is opaque ({raw_img.mode}), removing background...", flush=True)
+        # Convert raw_img to bytes for the API
+        buf = BytesIO()
+        raw_img.convert("RGB").save(buf, format="JPEG", quality=95)
+        current_bytes = buf.getvalue()
+
+        # Try unified background removal API
+        # If we didn't apply an outfit, we can pass the result_url to remove.bg for efficiency
+        src_url = row["result_url"] if (outfit == "none" or not outfit) else None
+        bg_bytes = _remove_background_api(current_bytes, source_url=src_url)
+        
+        if bg_bytes:
+            raw_img = Image.open(BytesIO(bg_bytes)).convert("RGBA")
+            print(f"[n8n-download] Background removal successful: {raw_img.size}", flush=True)
+        else:
+            print("[n8n-download] Background removal failed, using image as-is", flush=True)
+            raw_img = raw_img.convert("RGBA")
 
     raw_img = raw_img.resize((frame_w, frame_h), Image.LANCZOS)
 
+    # Auto face lighting correction before compositing onto bg
     if raw_img.mode == "RGBA":
-        # Has transparency — composite subject onto solid bg color
+        # Apply lighting to the RGB channels only (preserve alpha)
+        _rgb_part = _auto_face_lighting(raw_img.convert("RGB"))
+        _alpha_part = raw_img.split()[3]
+        raw_img = _rgb_part.convert("RGBA")
+        raw_img.putalpha(_alpha_part)
+
+    if raw_img.mode == "RGBA":
+        # Has transparency  -- composite subject onto solid bg color
         passport_img = Image.new("RGB", (frame_w, frame_h), bg_rgb)
         passport_img.paste(raw_img.convert("RGB"), (0, 0), raw_img.split()[3])
     else:
