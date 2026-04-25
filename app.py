@@ -1105,21 +1105,22 @@ def _overlay_graduation_cap(image_bytes: bytes, face_box: tuple = None) -> bytes
                 face_top = int(img_h * 0.15)
                 print("[cap] Using heuristic face position", flush=True)
 
-        # Size cap: ~1.7x face width (mortarboard extends beyond head)
-        cap_w = int(face_w * 1.7)
+        # Size cap: ~1.8x face width (mortarboard extends well beyond head)
+        cap_w = int(face_w * 1.8)
         cap_h = int(cap_img.height * cap_w / cap_img.width)
         cap_resized = cap_img.resize((cap_w, cap_h), Image.LANCZOS)
 
-        # Position: the cap PNG has a dome/band at the bottom that should sit
-        # ON the head.  The bottom ~45% of the cap image is the dome that wraps
-        # around the skull, so we want the image's bottom edge to be roughly at
-        # forehead level (face_top) so the dome covers the top of the head.
-        #
-        # face_top = top of face bounding box (forehead line)
-        # We place cap bottom at forehead + small overlap so the band sits
-        # naturally on the head.
-        cap_x = face_left + face_w // 2 - cap_w // 2
-        cap_y = face_top - int(cap_h * 0.48)  # dome wraps around top of head
+        # Horizontal: blend face center with image center for better alignment.
+        # Face detection box shifts with head angle, but cap should sit on
+        # the skull center which is closer to the image center for portrait photos.
+        face_center_x = face_left + face_w // 2
+        head_center_x = int(face_center_x * 0.7 + (img_w // 2) * 0.3)
+        cap_x = head_center_x - cap_w // 2
+
+        # Vertical: the bottom ~50% of the cap image is the dome that wraps
+        # around the skull. Place cap so dome sits ON the head.
+        # face_top = forehead line from face detector
+        cap_y = face_top - int(cap_h * 0.45)  # dome wraps around top of head
 
         # Clamp to image bounds
         cap_x = max(0, min(cap_x, img_w - cap_w))
