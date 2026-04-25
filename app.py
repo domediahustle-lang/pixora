@@ -491,6 +491,136 @@ def _auto_face_lighting(img: Image.Image, face_box: dict | None = None) -> Image
 
 # Face alignment removed to support serverless deployment
 
+
+# ---------------------------------------------------------------------------
+# Convocation Studio Backdrop
+# ---------------------------------------------------------------------------
+
+# Preset studio backdrop colour themes  (center_rgb, edge_rgb)
+CONV_BACKDROP_PRESETS = {
+    "dark_smoky":  ((90, 85, 80),   (20, 18, 16)),    # Warm dark gray
+    "dark_blue":   ((50, 65, 100),  (10, 12, 25)),     # Deep navy
+    "dark_maroon": ((95, 40, 45),   (25, 10, 12)),     # Rich burgundy
+    "dark_green":  ((40, 80, 55),   (10, 22, 14)),     # Forest green
+    "classic_gray":((120, 118, 115),(45, 43, 40)),     # Medium gray
+}
+
+
+def _convocation_backdrop(width: int, height: int, style: str = "dark_smoky") -> Image.Image:
+    """Generate a studio-quality dark background with radial gradient and noise texture.
+
+    Returns an RGB Image of (width, height) that mimics a professional studio backdrop.
+    """
+    import random as _rand
+
+    center_rgb, edge_rgb = CONV_BACKDROP_PRESETS.get(
+        style, CONV_BACKDROP_PRESETS["dark_smoky"]
+    )
+
+    # 1. Build radial gradient
+    backdrop = Image.new("RGB", (width, height), edge_rgb)
+    cx, cy = width // 2, int(height * 0.38)  # center glow slightly above middle (behind head)
+    max_dist = ((width * 0.7) ** 2 + (height * 0.7) ** 2) ** 0.5
+
+    pixels = backdrop.load()
+    for y_px in range(height):
+        for x_px in range(width):
+            dx = x_px - cx
+            dy = y_px - cy
+            dist = (dx * dx + dy * dy) ** 0.5
+            t = min(dist / max_dist, 1.0)
+            # Smooth fall-off (ease-in-out)
+            t = t * t * (3.0 - 2.0 * t)
+            r = int(center_rgb[0] + (edge_rgb[0] - center_rgb[0]) * t)
+            g = int(center_rgb[1] + (edge_rgb[1] - center_rgb[1]) * t)
+            b = int(center_rgb[2] + (edge_rgb[2] - center_rgb[2]) * t)
+            pixels[x_px, y_px] = (r, g, b)
+
+    # 2. Add subtle noise texture for that "canvas/smoky" feel
+    _rand.seed(42)  # deterministic noise
+    noise_strength = 12
+    for y_px in range(0, height, 2):
+        for x_px in range(0, width, 2):
+            n = _rand.randint(-noise_strength, noise_strength)
+            pr, pg, pb = pixels[x_px, y_px]
+            pixels[x_px, y_px] = (
+                max(0, min(255, pr + n)),
+                max(0, min(255, pg + n)),
+                max(0, min(255, pb + n)),
+            )
+
+    # 3. Slight Gaussian blur to smooth the noise (if available)
+    try:
+        from PIL import ImageFilter
+        backdrop = backdrop.filter(ImageFilter.GaussianBlur(radius=2))
+    except Exception:
+        pass
+
+    return backdrop
+
+
+def _convocation_composite(
+    subject_rgb: Image.Image,
+    alpha_mask: Image.Image,
+    frame_w: int,
+    frame_h: int,
+    backdrop_style: str = "dark_smoky",
+    custom_bg_bytes: bytes = None,
+    border_width: int = 8,
+) -> Image.Image:
+    """Composite a bg-removed subject onto a studio backdrop with a white border frame.
+
+    Args:
+        subject_rgb: The subject image (RGB, already framed/cropped)
+        alpha_mask:  The transparency mask matching subject_rgb
+        frame_w, frame_h: Target output dimensions (portrait area, excluding border)
+        backdrop_style: One of CONV_BACKDROP_PRESETS keys
+        custom_bg_bytes: If set, use this uploaded image as backdrop instead of preset
+        border_width: Width of the white inner border frame in pixels
+
+    Returns:
+        Final composited RGB Image (frame_w + 2*border, frame_h + 2*border).
+    """
+    # Build or load the backdrop canvas
+    if custom_bg_bytes:
+        try:
+            bg_img = Image.open(BytesIO(custom_bg_bytes)).convert("RGB")
+            # Cover-fit: resize to fill the frame, then center-crop
+            bg_ratio = max(frame_w / bg_img.width, frame_h / bg_img.height)
+            bg_img = bg_img.resize(
+                (int(bg_img.width * bg_ratio), int(bg_img.height * bg_ratio)),
+                Image.LANCZOS,
+            )
+            # Center crop to exact frame size
+            left = (bg_img.width - frame_w) // 2
+            top = (bg_img.height - frame_h) // 2
+            bg_img = bg_img.crop((left, top, left + frame_w, top + frame_h))
+            canvas = bg_img
+        except Exception:
+            canvas = _convocation_backdrop(frame_w, frame_h, backdrop_style)
+    else:
+        canvas = _convocation_backdrop(frame_w, frame_h, backdrop_style)
+
+    # Resize subject + alpha to fit the frame
+    subj_resized = subject_rgb.resize((frame_w, frame_h), Image.LANCZOS)
+    alpha_resized = alpha_mask.resize((frame_w, frame_h), Image.LANCZOS)
+
+    # Composite subject onto backdrop
+    canvas.paste(subj_resized, (0, 0), alpha_resized)
+
+    # Add white border frame
+    if border_width > 0:
+        bordered = Image.new(
+            "RGB",
+            (frame_w + 2 * border_width, frame_h + 2 * border_width),
+            (255, 255, 255),
+        )
+        bordered.paste(canvas, (border_width, border_width))
+        return bordered
+
+    return canvas
+
+
 def _has_transparency(img: Image.Image) -> bool:
     """Check if an RGBA image has any actual transparent pixels."""
     if img.mode != "RGBA":
@@ -577,6 +707,7 @@ def _center_subject_in_passport_frame(
     bg_rgb: tuple[int, int, int],
     face_data: list | None = None,
     template: str = "passport",
+    return_with_alpha: bool = False,
 ) -> Image.Image:
     """
     ICAO 9303 / US Passport compliant framing engine.
@@ -714,6 +845,15 @@ def _center_subject_in_passport_frame(
         paste_x = max_overshoot
     if paste_x + new_w < frame_w - max_overshoot:
         paste_x = frame_w - max_overshoot - new_w
+
+    # Return RGBA frame (for convocation studio backdrop compositing)
+    if return_with_alpha:
+        frame_rgba = Image.new("RGBA", (frame_w, frame_h), (0, 0, 0, 0))
+        rgba_subject = Image.merge("RGBA", (*resized_rgb.split(), resized_alpha))
+        frame_rgba.paste(rgba_subject, (paste_x, paste_y), resized_alpha)
+        actual_ratio = head_h / crop_h
+        print(f"[framing] headH={head_h:.0f} cropH={crop_h:.0f} ratio={actual_ratio*100:.1f}% eyeTop={((eye_y-crop_top)/crop_h)*100:.1f}%")
+        return frame_rgba
 
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
@@ -1088,8 +1228,11 @@ def _needs_upscale(face_box: dict | None, img: Image.Image) -> bool:
 def process_single_image(
     input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int,
     outfit: str = "none", pre_cropped: bool = False, template: str = "passport",
+    conv_bg: str = "dark_smoky", conv_bg_image: bytes = None,
 ):
     _template = template  # stored for use in framing call
+    _conv_bg = conv_bg
+    _conv_bg_image = conv_bg_image
     # ── Pre-check: reject strongly side-facing before spending API credits ──
     if _HAS_CV2 and _HAS_NUMPY:
         try:
@@ -1148,7 +1291,16 @@ def process_single_image(
         # Scale to target frame size while preserving aspect ratio (it should already match)
         resized_rgb = subject_rgb.resize((frame_w, frame_h), Image.LANCZOS)
         resized_alpha = alpha_mask.resize((frame_w, frame_h), Image.LANCZOS)
-        
+
+        # Convocation: use studio backdrop instead of flat bg color
+        if _template == "convocation":
+            frame = _convocation_composite(
+                resized_rgb, resized_alpha, frame_w, frame_h,
+                backdrop_style=_conv_bg, custom_bg_bytes=_conv_bg_image,
+            )
+            print(f"[pre_cropped] DONE convocation - output={frame.size}")
+            return frame
+
         frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
         frame.paste(resized_rgb, (0, 0), resized_alpha)
         print(f"[pre_cropped] DONE - output={frame_w}x{frame_h}")
@@ -1247,6 +1399,26 @@ def process_single_image(
     f_data = locals().get("face_data")
 
     _tmpl = locals().get("_template", "passport")
+
+    # Convocation: frame the subject first, then composite onto studio backdrop
+    if _tmpl == "convocation":
+        # Use framing to get properly cropped subject with alpha
+        framed = _center_subject_in_passport_frame(
+            enh_rgb, alpha_cutout, frame_w, frame_h, (0, 0, 0),
+            face_data=f_data, template=_tmpl, return_with_alpha=True,
+        )
+        # If framing returned RGBA (with alpha), split and composite
+        if framed.mode == "RGBA":
+            f_rgb = framed.convert("RGB")
+            f_alpha = framed.split()[3]
+        else:
+            f_rgb = framed
+            f_alpha = Image.new("L", framed.size, 255)
+        return _convocation_composite(
+            f_rgb, f_alpha, frame_w, frame_h,
+            backdrop_style=_conv_bg, custom_bg_bytes=_conv_bg_image,
+        )
+
     return _center_subject_in_passport_frame(
         enh_rgb, alpha_cutout, frame_w, frame_h, bg_rgb, face_data=f_data, template=_tmpl
     )
@@ -1813,6 +1985,14 @@ def process():
     bg_rgb = _parse_bg_rgb(request.form)
     outfit = request.form.get("outfit", "none")
 
+    # Convocation studio backdrop selection
+    conv_bg = request.form.get("conv_bg", "dark_smoky")
+    conv_bg_image = None
+    if "conv_bg_image" in request.files:
+        _cbf = request.files["conv_bg_image"]
+        if _cbf and _cbf.filename:
+            conv_bg_image = _cbf.read()
+
     images_data = []
     i = 0
     while f"image_{i}" in request.files:
@@ -1836,7 +2016,8 @@ def process():
         try:
             img = process_single_image(
                 img_bytes, bg_rgb, passport_width, passport_height,
-                outfit=outfit, pre_cropped=pre_cropped, template=template
+                outfit=outfit, pre_cropped=pre_cropped, template=template,
+                conv_bg=conv_bg, conv_bg_image=conv_bg_image,
             )
             img = ImageOps.expand(img, border=border, fill="black")
             passport_images.append((img, copies))
@@ -1878,12 +2059,49 @@ def process():
                 )
                 return {"error": f"{e.__class__.__name__}: {err_str}"}, 500
 
+    # ── CONVOCATION: single large portrait per page ──
+    if template == "convocation":
+        pages = []
+        page_bg = (25, 22, 20)  # Dark page background
+        for passport_img, copies in passport_images:
+            # The image already has white border from _convocation_composite
+            # Scale to fill the page with margins
+            img_w, img_h = passport_img.size
+            avail_page_w = sheet_w - 2 * margin_x
+            avail_page_h = sheet_h - 2 * margin_y
+            scale_fit = min(avail_page_w / img_w, avail_page_h / img_h)
+            final_w = int(img_w * scale_fit)
+            final_h = int(img_h * scale_fit)
+            scaled_img = passport_img.resize((final_w, final_h), Image.LANCZOS)
+            for _ in range(copies):
+                page = Image.new("RGB", (sheet_w, sheet_h), page_bg)
+                px = (sheet_w - final_w) // 2
+                py = (sheet_h - final_h) // 2
+                page.paste(scaled_img, (px, py))
+                pages.append(page)
+
+        output = BytesIO()
+        if len(pages) == 1:
+            pages[0].save(output, format="PDF", dpi=(300, 300))
+        else:
+            pages[0].save(
+                output, format="PDF", dpi=(300, 300),
+                save_all=True, append_images=pages[1:],
+            )
+        output.seek(0)
+        elapsed_ms = int((time.time() - t_start) * 1000)
+        log_job(aid, len(images_data), total_copies, "success", None, elapsed_ms)
+        response = make_response(output.getvalue())
+        response.headers["Content-Type"] = "application/pdf"
+        response.headers["Content-Disposition"] = "attachment; filename=convocation-portrait.pdf"
+        return response
+
     paste_w = passport_width + 2 * border
     paste_h = passport_height + 2 * border
 
-    # ── AUTO-SCALE for 4×6 paper ──
-    # On 4×6, full-size photos (600×750) don't fit 2 columns.
-    # Auto-scale to fit a 2-col × 3-row grid (6 photos per page).
+    # ── AUTO-SCALE for 4x6 paper ──
+    # On 4x6, full-size photos (600x750) don't fit 2 columns.
+    # Auto-scale to fit a 2-col x 3-row grid (6 photos per page).
     avail_w = sheet_w - 2 * margin_x
     avail_h = sheet_h - 2 * margin_y
     target_cols = 2
@@ -1901,7 +2119,7 @@ def process():
             (img.resize((paste_w, paste_h), Image.LANCZOS), copies)
             for img, copies in passport_images
         ]
-        print(f"Auto-scaled photos to {paste_w}×{paste_h} for {sheet_w}×{sheet_h} sheet")
+        print(f"Auto-scaled photos to {paste_w}x{paste_h} for {sheet_w}x{sheet_h} sheet")
 
     pages = []
     # Keep sheet neutral white; bg_rgb is only for each cutout's internal background.
@@ -1983,6 +2201,14 @@ def process_photo():
     outfit = request.form.get("outfit", "none")
     fmt = request.form.get("format", "jpg").lower()
 
+    # Convocation studio backdrop
+    conv_bg = request.form.get("conv_bg", "dark_smoky")
+    conv_bg_image = None
+    if "conv_bg_image" in request.files:
+        _cbf = request.files["conv_bg_image"]
+        if _cbf and _cbf.filename:
+            conv_bg_image = _cbf.read()
+
     file = request.files.get("image_0") or request.files.get("image")
     if not file:
         return "No image uploaded", 400
@@ -1991,7 +2217,9 @@ def process_photo():
 
     try:
         img = process_single_image(
-            img_bytes, bg_rgb, passport_width, passport_height, outfit=outfit, template=template
+            img_bytes, bg_rgb, passport_width, passport_height,
+            outfit=outfit, template=template,
+            conv_bg=conv_bg, conv_bg_image=conv_bg_image,
         )
     except Exception as e:
         err_str = str(e)

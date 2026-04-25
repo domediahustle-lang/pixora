@@ -613,6 +613,48 @@
     }
     .outfit-note strong { color: var(--text); }
 
+    /* Convocation background chooser */
+    .conv-bg-panel {
+      margin-top: 16px; padding: 16px; border-radius: var(--radius);
+      background: var(--bg2); border: 1px solid var(--border);
+      display: none;
+    }
+    .conv-bg-title {
+      font-size: .82rem; font-weight: 700; color: var(--text);
+      margin-bottom: 12px;
+    }
+    .conv-bg-grid {
+      display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+    }
+    .conv-bg-swatch {
+      width: 52px; height: 52px; border-radius: 10px;
+      cursor: pointer; border: 3px solid transparent;
+      transition: all var(--transition); position: relative;
+      overflow: hidden;
+    }
+    .conv-bg-swatch:hover { transform: scale(1.08); }
+    .conv-bg-swatch.active { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-mid); }
+    .conv-bg-swatch .swatch-label {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      font-size: .5rem; text-align: center; color: #fff;
+      background: rgba(0,0,0,0.55); padding: 1px 0;
+      text-transform: uppercase; letter-spacing: .02em;
+    }
+    .conv-bg-upload-row {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .conv-bg-upload-btn {
+      padding: 8px 14px; border-radius: var(--radius-sm);
+      border: 1px dashed var(--border); background: var(--card);
+      font-size: .78rem; cursor: pointer; color: var(--text2);
+      transition: all var(--transition);
+    }
+    .conv-bg-upload-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .conv-bg-upload-name {
+      font-size: .72rem; color: var(--muted); max-width: 150px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
     /* ═══════════════════════════════════════════
        STEP 6 — DOWNLOAD
     ═══════════════════════════════════════════ */
@@ -1386,6 +1428,40 @@
         </div>
       </div>
 
+      <!-- Convocation Background Chooser -->
+      <div class="conv-bg-panel" id="convBgPanel">
+        <p class="conv-bg-title">Studio Background</p>
+        <div class="conv-bg-grid" id="convBgGrid">
+          <div class="conv-bg-swatch active" data-conv-bg="dark_smoky" id="convBgSmoky"
+               style="background: radial-gradient(circle at 50% 38%, #5a5550, #141210)" title="Dark Smoky">
+            <span class="swatch-label">Smoky</span>
+          </div>
+          <div class="conv-bg-swatch" data-conv-bg="dark_blue" id="convBgBlue"
+               style="background: radial-gradient(circle at 50% 38%, #324164, #0a0c19)" title="Dark Blue">
+            <span class="swatch-label">Blue</span>
+          </div>
+          <div class="conv-bg-swatch" data-conv-bg="dark_maroon" id="convBgMaroon"
+               style="background: radial-gradient(circle at 50% 38%, #5f282d, #190a0c)" title="Dark Maroon">
+            <span class="swatch-label">Maroon</span>
+          </div>
+          <div class="conv-bg-swatch" data-conv-bg="dark_green" id="convBgGreen"
+               style="background: radial-gradient(circle at 50% 38%, #285037, #0a160e)" title="Dark Green">
+            <span class="swatch-label">Green</span>
+          </div>
+          <div class="conv-bg-swatch" data-conv-bg="classic_gray" id="convBgGray"
+               style="background: radial-gradient(circle at 50% 38%, #787673, #2d2b28)" title="Classic Gray">
+            <span class="swatch-label">Gray</span>
+          </div>
+        </div>
+        <div class="conv-bg-upload-row">
+          <input type="file" id="convBgUpload" accept="image/jpeg,image/png,image/webp" style="display:none"/>
+          <button type="button" class="conv-bg-upload-btn" id="convBgUploadBtn">
+            📁 Upload Custom Background
+          </button>
+          <span class="conv-bg-upload-name" id="convBgUploadName"></span>
+        </div>
+      </div>
+
       <div class="outfit-note">
         <strong>How it works:</strong> Our AI replaces clothing below the chin with professional attire while keeping your face perfectly unchanged. The outfit blends naturally with your photo's lighting and skin tone.
       </div>
@@ -1603,6 +1679,8 @@
     spacing: 10,
     border: 2,
     outfit: 'none',
+    convBg: 'dark_smoky',
+    convBgFile: null,
     pdfBlobUrl: null,
     photoBlobUrl: null,
     photoFormat: 'jpg',
@@ -2726,15 +2804,18 @@
       card.classList.add('active');
       const baseOutfit = card.dataset.outfit;
 
-      // Show/hide convocation gown sub-panel
+      // Show/hide convocation gown sub-panel + background chooser
       const gownPanel = $('convGownPanel');
+      const bgPanel = $('convBgPanel');
       if (baseOutfit === 'convocation' && gownPanel) {
         gownPanel.style.display = 'block';
+        if (bgPanel) bgPanel.style.display = 'block';
         // Use the selected gown variant (default: convocation_black)
         const activeGown = gownPanel.querySelector('.conv-gown-card.active');
         state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_black';
       } else {
         if (gownPanel) gownPanel.style.display = 'none';
+        if (bgPanel) bgPanel.style.display = 'none';
         state.outfit = baseOutfit;
       }
 
@@ -2787,6 +2868,32 @@
     });
   });
 
+  // Convocation background swatch selection
+  document.querySelectorAll('.conv-bg-swatch').forEach(swatch => {
+    swatch.addEventListener('click', () => {
+      document.querySelectorAll('.conv-bg-swatch').forEach(s => s.classList.remove('active'));
+      swatch.classList.add('active');
+      state.convBg = swatch.dataset.convBg;
+      state.convBgFile = null;  // Clear custom upload when preset chosen
+      $('convBgUploadName').textContent = '';
+      console.log('[conv-bg] Selected preset:', state.convBg);
+    });
+  });
+
+  // Convocation custom background upload
+  $('convBgUploadBtn').addEventListener('click', () => $('convBgUpload').click());
+  $('convBgUpload').addEventListener('change', () => {
+    const file = $('convBgUpload').files[0];
+    if (file) {
+      state.convBgFile = file;
+      state.convBg = 'custom';
+      // Deselect all preset swatches
+      document.querySelectorAll('.conv-bg-swatch').forEach(s => s.classList.remove('active'));
+      $('convBgUploadName').textContent = file.name;
+      console.log('[conv-bg] Custom background:', file.name, file.size, 'bytes');
+    }
+  });
+
   // Auto-link: when convocation size is selected, auto-select convocation outfit + 12x16 paper
   document.querySelectorAll('.size-card').forEach(card => {
     card.addEventListener('click', () => {
@@ -2798,6 +2905,8 @@
           convCard.classList.add('active');
           const gownPanel = $('convGownPanel');
           if (gownPanel) gownPanel.style.display = 'block';
+          const bgPanel = $('convBgPanel');
+          if (bgPanel) bgPanel.style.display = 'block';
           const activeGown = gownPanel ? gownPanel.querySelector('.conv-gown-card.active') : null;
           state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_black';
         }
@@ -3095,6 +3204,14 @@
     fd.append('outfit', skipOutfit ? 'none' : (state.outfit || 'none'));
     fd.append('paper_size', state.paperSize);
     fd.append('pre_cropped', state.croppedBlob ? '1' : '0');
+
+    // Convocation background
+    if (state.template === 'convocation') {
+      fd.append('conv_bg', state.convBg || 'dark_smoky');
+      if (state.convBgFile) {
+        fd.append('conv_bg_image', state.convBgFile);
+      }
+    }
 
     try {
       const resp = await fetch('/process', { method: 'POST', body: fd, credentials: 'same-origin' });
