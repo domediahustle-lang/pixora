@@ -5,9 +5,19 @@ from flask import (
 from PIL import Image, ImageOps, ImageEnhance, ImageStat
 from io import BytesIO
 
-# OpenCV and NumPy removed for Vercel slug size limits
-_HAS_NUMPY = False
-_HAS_CV2 = False
+# Try importing OpenCV and NumPy (needed for cap overlay face detection)
+# On Vercel these may not be available due to slug size limits
+try:
+    import cv2
+    _HAS_CV2 = True
+except ImportError:
+    _HAS_CV2 = False
+
+try:
+    import numpy as np
+    _HAS_NUMPY = True
+except ImportError:
+    _HAS_NUMPY = False
 from dotenv import load_dotenv
 from functools import wraps
 
@@ -729,11 +739,11 @@ OUTFIT_CLOUDINARY = {
     "shirt": "from_shirt;to_professional white formal dress shirt with clean collar natural fabric folds",
     "blazer": "from_shirt;to_dark navy blazer jacket over white dress shirt with clean collar",
     "suit": "from_shirt;to_dark formal business suit jacket with white dress shirt and dark silk tie symmetrical collar",
-    "convocation": "from_clothing and top of head;to_black academic graduation gown with square mortarboard cap worn on top of the head with yellow tassel hanging from the cap and person holding a certificate",
-    "convocation_black": "from_clothing and top of head;to_black academic graduation gown with square mortarboard cap worn on top of the head with yellow tassel and person holding a certificate in both hands",
-    "convocation_red": "from_clothing and top of head;to_dark navy academic graduation gown with square mortarboard cap worn on top of the head with yellow tassel and maroon red V-shaped stole sash on shoulders and person holding a certificate",
-    "convocation_gold": "from_clothing and top of head;to_dark navy academic graduation gown with square mortarboard cap worn on top of the head with yellow tassel and golden yellow V-shaped stole sash on shoulders and person holding a certificate",
-    "convocation_phd": "from_clothing and top of head;to_black doctoral PhD graduation gown with velvet tam cap worn on top of head and colorful academic hood draped over shoulders and person holding a certificate",
+    "convocation": "from_shirt;to_dark navy academic graduation gown with golden V-shaped stole sash on chest over white shirt with tie",
+    "convocation_black": "from_shirt;to_plain black academic graduation gown over white shirt",
+    "convocation_red": "from_shirt;to_dark navy academic graduation gown with maroon red and blue V-shaped stole sash on chest over white shirt with striped tie",
+    "convocation_gold": "from_shirt;to_dark navy academic graduation gown with golden yellow and blue V-shaped stole sash on chest over white shirt with striped tie",
+    "convocation_phd": "from_shirt;to_black doctoral PhD graduation gown with velvet panels and colorful academic hood draped over shoulders",
 }
 
 OUTFIT_GEMINI_PROMPTS = {
@@ -854,22 +864,137 @@ def _apply_outfit_gemini(image_bytes: bytes, outfit_type: str) -> bytes:
 
 def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
     """
-    Main outfit function: tries Cloudinary first, then Gemini fallback.
-    Returns the modified image bytes, or the original if all methods fail.
+    Main outfit function: tries best engine first, then fallback.
+    For convocation outfits: Gemini first (better at cap + face preservation).
+    For regular outfits: Cloudinary first (fast, reliable for clothing swap).
     """
     if outfit_type not in OUTFIT_CLOUDINARY:
         return image_bytes
 
-    # PRIMARY: Cloudinary gen_replace (fast, reliable)
-    result = _apply_outfit_cloudinary(image_bytes, outfit_type)
-    if result is not None:
-        return result
+    is_convocation = outfit_type.startswith("convocation")
 
-    # FALLBACK: Gemini image editing
-    print("[outfit] Cloudinary failed, trying Gemini fallback...", flush=True)
-    return _apply_outfit_gemini(image_bytes, outfit_type)
+    if is_convocation:
+        # Detect face on ORIGINAL image (before any AI modification)
+        face_box = None
+        if _HAS_CV2 and _HAS_NUMPY:
+            try:
+                import numpy as np
+                orig_img = Image.open(BytesIO(image_bytes)).convert("RGB")
+                gray = cv2.cvtColor(np.array(orig_img), cv2.COLOR_RGB2GRAY)
+                face_cascade = cv2.CascadeClassifier(
+                    cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+                )
+                faces = face_cascade.detectMultiScale(gray, 1.1, 5, minSize=(50, 50))
+                if len(faces) > 0:
+                    fx, fy, fw, fh = max(faces, key=lambda f: f[2] * f[3])
+                    face_box = (int(fx), int(fy), int(fw), int(fh))
+                    print(f"[outfit] Pre-detected face for cap: {face_box}", flush=True)
+            except Exception as e:
+                print(f"[outfit] Face pre-detection failed: {e}", flush=True)
+
+        # CONVOCATION: Gemini first (can add cap on head + keep face identical)
+        print("[outfit] Convocation: trying Gemini first (cap + face preservation)...", flush=True)
+        result = _apply_outfit_gemini(image_bytes, outfit_type)
+        if result is not None and result != image_bytes:
+            return result
+        # Fallback: Cloudinary for gown + overlay cap PNG on head
+        print("[outfit] Gemini failed, using Cloudinary gown + cap overlay...", flush=True)
+        result = _apply_outfit_cloudinary(image_bytes, outfit_type)
+        if result is not None:
+            # Add graduation cap using face position from ORIGINAL image
+            result = _overlay_graduation_cap(result, face_box=face_box)
+            return result
+        return image_bytes
+    else:
+        # REGULAR OUTFITS: Cloudinary first (fast, reliable)
+        result = _apply_outfit_cloudinary(image_bytes, outfit_type)
+        if result is not None:
+            return result
+        print("[outfit] Cloudinary failed, trying Gemini fallback...", flush=True)
+        return _apply_outfit_gemini(image_bytes, outfit_type)
 
 
+# ── Graduation Cap Overlay (deterministic, always works) ──
+
+_CAP_IMAGE_PATH = os.path.join(os.path.dirname(__file__), "static", "graduation_cap.png")
+
+def _overlay_graduation_cap(image_bytes: bytes, face_box: tuple = None) -> bytes:
+    """
+    Overlay a graduation cap PNG on top of the person's head.
+    face_box: (x, y, w, h) from OpenCV face detection on the ORIGINAL image.
+    """
+    try:
+        cap_img = Image.open(_CAP_IMAGE_PATH).convert("RGBA")
+    except Exception as e:
+        print(f"[cap] Cap image not found: {e}", flush=True)
+        return image_bytes
+
+    try:
+        img = Image.open(BytesIO(image_bytes)).convert("RGBA")
+        img_w, img_h = img.size
+
+        if face_box:
+            face_left, face_top, face_w, face_h = face_box
+            print(f"[cap] Using pre-detected face: top={face_top} left={face_left} w={face_w} h={face_h}", flush=True)
+        else:
+            # Try OpenCV on this image
+            if _HAS_CV2 and _HAS_NUMPY:
+                try:
+                    import numpy as np
+                    img_arr = np.array(img.convert("RGB"))
+                    gray = cv2.cvtColor(img_arr, cv2.COLOR_RGB2GRAY)
+                    face_cascade = cv2.CascadeClassifier(
+                        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+                    )
+                    faces = face_cascade.detectMultiScale(gray, 1.1, 5, minSize=(50, 50))
+                    if len(faces) > 0:
+                        fx, fy, fw, fh = max(faces, key=lambda f: f[2] * f[3])
+                        face_left, face_top, face_w, face_h = int(fx), int(fy), int(fw), int(fh)
+                    else:
+                        raise ValueError("No face found")
+                except Exception:
+                    face_w = int(img_w * 0.30)
+                    face_h = int(img_h * 0.20)
+                    face_left = (img_w - face_w) // 2
+                    face_top = int(img_h * 0.15)
+                    print("[cap] Using heuristic face position", flush=True)
+            else:
+                face_w = int(img_w * 0.30)
+                face_h = int(img_h * 0.20)
+                face_left = (img_w - face_w) // 2
+                face_top = int(img_h * 0.15)
+                print("[cap] Using heuristic face position", flush=True)
+
+        # Size cap: ~1.3x face width
+        cap_w = int(face_w * 1.3)
+        cap_h = int(cap_img.height * cap_w / cap_img.width)
+        cap_resized = cap_img.resize((cap_w, cap_h), Image.LANCZOS)
+
+        # Position: center cap on face, bottom of cap base sits on top of forehead
+        # face_top = top of face bounding box (forehead). Head top is ~15% above that.
+        # Cap bottom (base) should sit where the top of the head is
+        head_top_y = face_top - int(face_h * 0.15)  # top of actual head
+        cap_x = face_left + face_w // 2 - cap_w // 2
+        cap_y = head_top_y - int(cap_h * 0.35)  # cap base overlaps with head top
+
+        # Clamp to image bounds
+        cap_x = max(0, min(cap_x, img_w - cap_w))
+        cap_y = max(0, cap_y)
+
+        # Composite
+        img.paste(cap_resized, (cap_x, cap_y), cap_resized)
+
+        buf = BytesIO()
+        # Convert back to RGB for JPEG compatibility
+        result = img.convert("RGB")
+        result.save(buf, format="PNG")
+        buf.seek(0)
+        print(f"[cap] Cap overlaid at ({cap_x}, {cap_y}), size {cap_w}×{cap_h}", flush=True)
+        return buf.getvalue()
+
+    except Exception as e:
+        print(f"[cap] Overlay failed: {e}", flush=True)
+        return image_bytes
 # ---------------------------------------------------------------------------
 # Input Classification & Smart Pre-crop
 # ---------------------------------------------------------------------------
