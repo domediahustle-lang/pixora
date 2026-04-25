@@ -410,27 +410,36 @@
       margin: 0 0 10px 0; letter-spacing: .03em;
     }
     .conv-gown-grid {
-      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
     }
     @media (max-width: 600px) {
       .conv-gown-grid { grid-template-columns: repeat(2, 1fr); }
     }
     .conv-gown-card {
-      background: rgba(255,255,255,0.05); border: 1.5px solid rgba(255,255,255,0.1);
-      border-radius: 10px; padding: 10px 6px; text-align: center;
+      background: rgba(255,255,255,0.05); border: 2.5px solid rgba(255,255,255,0.1);
+      border-radius: 10px; overflow: hidden;
       cursor: pointer; transition: all .2s;
+      position: relative; aspect-ratio: 3/4;
+    }
+    .conv-gown-card img {
+      width: 100%; height: 100%; object-fit: cover;
+      display: block;
     }
     .conv-gown-card:hover {
-      background: rgba(255,255,255,0.1); border-color: rgba(212,160,23,0.4);
-      transform: translateY(-2px);
+      border-color: rgba(212,160,23,0.5);
+      transform: translateY(-2px); box-shadow: 0 4px 16px rgba(0,0,0,0.3);
     }
     .conv-gown-card.active {
-      background: rgba(212,160,23,0.15); border-color: #d4a017;
-      box-shadow: 0 0 12px rgba(212,160,23,0.2);
+      border-color: #d4a017;
+      box-shadow: 0 0 0 2px rgba(212,160,23,0.4), 0 4px 12px rgba(212,160,23,0.2);
     }
-    .conv-gown-icon { font-size: 1.5rem; margin-bottom: 4px; }
-    .conv-gown-name { font-weight: 700; font-size: .75rem; color: #fff; }
-    .conv-gown-desc { font-size: .62rem; color: rgba(255,255,255,0.5); margin-top: 2px; }
+    .conv-gown-label {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      background: linear-gradient(transparent, rgba(0,0,0,0.8));
+      padding: 18px 6px 6px; text-align: center;
+    }
+    .conv-gown-name { font-weight: 700; font-size: .7rem; color: #fff; }
+    .conv-gown-desc { font-size: .55rem; color: rgba(255,255,255,0.6); margin-top: 1px; }
 
     .custom-size-panel {
       background: var(--card); border: 1px solid var(--border);
@@ -1446,24 +1455,32 @@
         <p class="conv-gown-title">Choose Gown Style</p>
         <div class="conv-gown-grid">
           <div class="conv-gown-card active" data-gown="convocation_black" id="gownBlack">
-            <div class="conv-gown-icon">🎓</div>
-            <div class="conv-gown-name">Classic Black</div>
-            <div class="conv-gown-desc">Black gown + mortarboard cap</div>
+            <img src="/static/gown_black.png" alt="Classic Black" loading="lazy"/>
+            <div class="conv-gown-label">
+              <div class="conv-gown-name">Classic Black</div>
+              <div class="conv-gown-desc">Black gown + cap</div>
+            </div>
           </div>
           <div class="conv-gown-card" data-gown="convocation_red" id="gownRed">
-            <div class="conv-gown-icon" style="color:#c0392b;">🎓</div>
-            <div class="conv-gown-name">Red Sash</div>
-            <div class="conv-gown-desc">With maroon/red stole</div>
+            <img src="/static/gown_red.png" alt="Red Sash" loading="lazy"/>
+            <div class="conv-gown-label">
+              <div class="conv-gown-name">Red Sash</div>
+              <div class="conv-gown-desc">Maroon/red stole</div>
+            </div>
           </div>
           <div class="conv-gown-card" data-gown="convocation_gold" id="gownGold">
-            <div class="conv-gown-icon" style="color:#d4a017;">🎓</div>
-            <div class="conv-gown-name">Gold Sash</div>
-            <div class="conv-gown-desc">With golden stole</div>
+            <img src="/static/gown_gold.png" alt="Gold Sash" loading="lazy"/>
+            <div class="conv-gown-label">
+              <div class="conv-gown-name">Gold Sash</div>
+              <div class="conv-gown-desc">Golden stole</div>
+            </div>
           </div>
           <div class="conv-gown-card" data-gown="convocation_phd" id="gownPhd">
-            <div class="conv-gown-icon">🎩</div>
-            <div class="conv-gown-name">PhD Regalia</div>
-            <div class="conv-gown-desc">Doctoral gown + hood</div>
+            <img src="/static/gown_phd.png" alt="PhD Regalia" loading="lazy"/>
+            <div class="conv-gown-label">
+              <div class="conv-gown-name">PhD Regalia</div>
+              <div class="conv-gown-desc">Doctoral gown</div>
+            </div>
           </div>
         </div>
       </div>
