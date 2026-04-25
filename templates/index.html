@@ -2991,38 +2991,54 @@
 
         if (prepResp.ok) {
           const prepData = await prepResp.json();
-          // Ensure HTTPS — browsers block http:// from https:// pages (mixed content)
-          let transformed_url = prepData.transformed_url;
-          if (transformed_url && transformed_url.startsWith('http://')) {
-            transformed_url = transformed_url.replace('http://', 'https://');
-          }
-          console.log('[outfit] Got transformation URL:', transformed_url);
-          $('processingMsg').textContent = 'AI is changing outfit…';
-          progress = 30;
 
-          // Step 2: Browser fetches the gen_replace result directly from Cloudinary
-          // This can take 5-15s but it's a browser→Cloudinary request, no server timeout
-          try {
-            const outfitResp = await fetch(transformed_url);
-            if (outfitResp.ok) {
-              const outfitBlob = await outfitResp.blob();
-              if (outfitBlob.size > 1000) {
-                // Success! Use the outfit-swapped image for /process
-                finalFile = new File([outfitBlob], 'outfit.png', { type: 'image/png' });
-                console.log(`[outfit] Got outfit-swapped image: ${outfitBlob.size} bytes`);
-                $('processingMsg').textContent = 'Outfit applied! Removing background…';
-                progress = 55;
+          // Server-processed convocation (gown + cap already applied)
+          if (prepData.server_processed && prepData.image_b64) {
+            console.log('[outfit] Server processed convocation outfit');
+            $('processingMsg').textContent = 'Convocation outfit applied!';
+            progress = 55;
+            // Convert base64 to blob
+            const byteChars = atob(prepData.image_b64);
+            const byteArr = new Uint8Array(byteChars.length);
+            for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
+            const outfitBlob = new Blob([byteArr], { type: prepData.mime_type || 'image/png' });
+            finalFile = new File([outfitBlob], 'outfit.png', { type: 'image/png' });
+            console.log(`[outfit] Convocation image: ${outfitBlob.size} bytes`);
+            $('processingMsg').textContent = 'Outfit applied! Removing background…';
+          }
+          // Regular outfit: two-step URL approach
+          else if (prepData.transformed_url) {
+            // Ensure HTTPS — browsers block http:// from https:// pages (mixed content)
+            let transformed_url = prepData.transformed_url;
+            if (transformed_url && transformed_url.startsWith('http://')) {
+              transformed_url = transformed_url.replace('http://', 'https://');
+            }
+            console.log('[outfit] Got transformation URL:', transformed_url);
+            $('processingMsg').textContent = 'AI is changing outfit…';
+            progress = 30;
+
+            // Step 2: Browser fetches the gen_replace result directly from Cloudinary
+            try {
+              const outfitResp = await fetch(transformed_url);
+              if (outfitResp.ok) {
+                const outfitBlob = await outfitResp.blob();
+                if (outfitBlob.size > 1000) {
+                  finalFile = new File([outfitBlob], 'outfit.png', { type: 'image/png' });
+                  console.log(`[outfit] Got outfit-swapped image: ${outfitBlob.size} bytes`);
+                  $('processingMsg').textContent = 'Outfit applied! Removing background…';
+                  progress = 55;
+                } else {
+                  console.warn('[outfit] Cloudinary returned tiny image, using original');
+                  showToast('Outfit swap returned empty result, using original photo.', 'info');
+                }
               } else {
-                console.warn('[outfit] Cloudinary returned tiny image, using original');
-                showToast('Outfit swap returned empty result, using original photo.', 'info');
+                console.warn('[outfit] Cloudinary fetch failed:', outfitResp.status);
+                showToast('Outfit swap failed, processing with original photo.', 'info');
               }
-            } else {
-              console.warn('[outfit] Cloudinary fetch failed:', outfitResp.status);
+            } catch (fetchErr) {
+              console.warn('[outfit] Browser fetch error:', fetchErr);
               showToast('Outfit swap failed, processing with original photo.', 'info');
             }
-          } catch (fetchErr) {
-            console.warn('[outfit] Browser fetch error:', fetchErr);
-            showToast('Outfit swap failed, processing with original photo.', 'info');
           }
         } else {
           const prepErr = await prepResp.json().catch(() => ({}));

@@ -1317,6 +1317,30 @@ def api_outfit_prep():
     if len(img_bytes) < 500:
         return jsonify({"error": "Image too small"}), 400
 
+    is_convocation = outfit_type.startswith("convocation")
+
+    # For convocation: do FULL server-side swap (gown + cap overlay)
+    # because cap overlay requires face detection + image compositing
+    if is_convocation:
+        try:
+            print(f"[outfit-prep] Convocation: full server-side swap for {outfit_type}", flush=True)
+            result = _apply_outfit(img_bytes, outfit_type)
+            if result and result != img_bytes:
+                result_b64 = base64.b64encode(result).decode("utf-8")
+                print(f"[outfit-prep] Convocation done: {len(result):,} bytes", flush=True)
+                return jsonify({
+                    "server_processed": True,
+                    "image_b64": result_b64,
+                    "mime_type": "image/png",
+                })
+            else:
+                print("[outfit-prep] Convocation: swap returned original", flush=True)
+                return jsonify({"error": "Outfit swap failed"}), 500
+        except Exception as e:
+            print(f"[outfit-prep] Convocation error: {e}", flush=True)
+            return jsonify({"error": "Outfit processing failed"}), 500
+
+    # For regular outfits: use two-step URL approach (fast, avoids timeout)
     cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
     if not cloud_name or not os.getenv("CLOUDINARY_API_KEY"):
         return jsonify({"error": "Cloudinary not configured"}), 503
