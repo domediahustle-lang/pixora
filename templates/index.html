@@ -2818,7 +2818,11 @@
     shirt: '/static/outfit_shirt.png',
     blazer: '/static/outfit_blazer.png',
     suit: '/static/outfit_suit.png',
-    convocation: '/static/outfit_convocation.png'
+    convocation: '/static/gown_style_black.png',
+    convocation_black: '/static/gown_style_black.png',
+    convocation_red: '/static/gown_style_red.png',
+    convocation_gold: '/static/gown_style_gold.png',
+    convocation_phd: '/static/gown_phd.png'
   };
 
   document.querySelectorAll('.outfit-card').forEach(card => {
@@ -2867,8 +2871,10 @@
           // Restore user's actual photo
           const photoSrc = state.croppedUrl || (getSelectedPhoto() ? getSelectedPhoto().url : null);
           if (photoSrc) previewImg.src = photoSrc;
+        } else if (OUTFIT_SAMPLES[state.outfit]) {
+          // Show the exact gown variant preview (or outfit preview)
+          previewImg.src = OUTFIT_SAMPLES[state.outfit];
         } else if (OUTFIT_SAMPLES[baseOutfit]) {
-          // Show outfit sample reference image
           previewImg.src = OUTFIT_SAMPLES[baseOutfit];
         }
       }
@@ -2884,10 +2890,16 @@
       // Update label
       const outfitLabel = $('previewOutfitLabel');
       const gownNames = {
-        convocation_black:'Classic Black Gown', convocation_red:'Red Sash Gown',
+        convocation_black:'Classic Black Gown', convocation_red:'Colorful Sash Gown',
         convocation_gold:'Gold Sash Gown', convocation_phd:'PhD Regalia'
       };
       if (outfitLabel) outfitLabel.textContent = gownNames[state.outfit] || state.outfit;
+
+      // Update preview image to match selected gown
+      const previewImg = $('previewImg');
+      if (previewImg && OUTFIT_SAMPLES[state.outfit]) {
+        previewImg.src = OUTFIT_SAMPLES[state.outfit];
+      }
     });
   });
 
