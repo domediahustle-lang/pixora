@@ -566,6 +566,7 @@ def _center_subject_in_passport_frame(
     frame_h: int,
     bg_rgb: tuple[int, int, int],
     face_data: list | None = None,
+    template: str = "passport",
 ) -> Image.Image:
     """
     ICAO 9303 / US Passport compliant framing engine.
@@ -631,17 +632,25 @@ def _center_subject_in_passport_frame(
         head_h = eye_to_chin_h / 0.42  # eyes ~42% down from crown
         crown_y = chin_y - head_h
 
-    # ── 4. US PASSPORT BIOMETRIC PARAMETERS ──
-    # Frame: 2×2 inches = 51×51mm
-    # Head: 25–35mm = 50–69% of frame height
-    # Eyes from bottom: 28–35mm -> from top: 31.4–45.1%
-    # At 68%: matches US passport reference photo (tight crop)
-    TARGET_HEAD_RATIO = 0.68  # tight crop matching US passport reference
-    MIN_HEAD_RATIO    = 0.50
-    MAX_HEAD_RATIO    = 0.69
-    TARGET_EYE_TOP    = 0.35   # eyes at 35% from top
-    MIN_EYE_TOP       = 0.314
-    MAX_EYE_TOP       = 0.451
+    # ── 4. FRAMING PARAMETERS (template-aware) ──
+    if template == "convocation":
+        # Convocation: half-body portrait showing cap, gown, and hands
+        # Head ~25% of frame so gown and diploma are visible
+        TARGET_HEAD_RATIO = 0.25
+        MIN_HEAD_RATIO    = 0.18
+        MAX_HEAD_RATIO    = 0.35
+        TARGET_EYE_TOP    = 0.20   # eyes at 20% from top (cap above)
+        MIN_EYE_TOP       = 0.12
+        MAX_EYE_TOP       = 0.28
+    else:
+        # Passport/ID: US Passport ICAO 9303 tight crop
+        # Head: 25–35mm = 50–69% of frame height
+        TARGET_HEAD_RATIO = 0.68
+        MIN_HEAD_RATIO    = 0.50
+        MAX_HEAD_RATIO    = 0.69
+        TARGET_EYE_TOP    = 0.35   # eyes at 35% from top
+        MIN_EYE_TOP       = 0.314
+        MAX_EYE_TOP       = 0.451
 
     # ── 5. SCALE-FIRST: Calculate crop to achieve target head ratio ──
     crop_h = head_h / TARGET_HEAD_RATIO
@@ -720,14 +729,22 @@ OUTFIT_CLOUDINARY = {
     "shirt": "from_shirt;to_professional white formal dress shirt with clean collar natural fabric folds",
     "blazer": "from_shirt;to_dark navy blazer jacket over white dress shirt with clean collar",
     "suit": "from_shirt;to_dark formal business suit jacket with white dress shirt and dark silk tie symmetrical collar",
-    "convocation": "from_shirt;to_black academic graduation gown convocation attire",
+    "convocation": "from_shirt;to_black academic graduation gown convocation attire with square mortarboard cap",
+    "convocation_black": "from_shirt;to_black academic graduation gown with square mortarboard cap and yellow tassel university convocation attire",
+    "convocation_red": "from_shirt;to_black academic graduation gown with maroon red stole sash and square mortarboard cap with yellow tassel university convocation attire",
+    "convocation_gold": "from_shirt;to_black academic graduation gown with golden yellow stole sash and square mortarboard cap with yellow tassel university convocation attire",
+    "convocation_phd": "from_shirt;to_black doctoral PhD graduation gown regalia with velvet tam cap and colorful academic hood university convocation attire",
 }
 
 OUTFIT_GEMINI_PROMPTS = {
     "shirt": "Replace the clothing/shirt visible on this person with a professional white formal dress shirt with a clean collar and natural fabric folds. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area below the chin.",
     "blazer": "Replace the clothing visible on this person with a professional dark navy blazer jacket over a white dress shirt with a clean collar. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area below the chin.",
     "suit": "Replace the clothing visible on this person with a professional dark formal business suit jacket with a white dress shirt and a dark silk tie, with a symmetrical collar. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area.",
-    "convocation": "Replace the clothing visible on this person with a black academic graduation gown with a square mortarboard cap, university convocation attire. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing and add the cap.",
+    "convocation": "Replace the clothing visible on this person with a black academic graduation gown with a square mortarboard cap and yellow tassel, university convocation attire. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing and add the cap.",
+    "convocation_black": "Replace the clothing visible on this person with a black academic graduation gown with a square mortarboard cap and yellow tassel. The gown should be classic plain black university convocation attire. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing and add the cap.",
+    "convocation_red": "Replace the clothing visible on this person with a black academic graduation gown with a maroon/red colored stole sash draped over the shoulders and a square mortarboard cap with yellow tassel. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing and add the cap.",
+    "convocation_gold": "Replace the clothing visible on this person with a black academic graduation gown with a golden/yellow colored stole sash draped over the shoulders and a square mortarboard cap with yellow tassel. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing and add the cap.",
+    "convocation_phd": "Replace the clothing visible on this person with full doctoral PhD graduation regalia including a black gown with velvet panels, a colorful academic hood, and a velvet doctoral tam cap. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing and add the cap.",
 }
 
 
@@ -945,8 +962,9 @@ def _needs_upscale(face_box: dict | None, img: Image.Image) -> bool:
 
 def process_single_image(
     input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int,
-    outfit: str = "none", pre_cropped: bool = False,
+    outfit: str = "none", pre_cropped: bool = False, template: str = "passport",
 ):
+    _template = template  # stored for use in framing call
     # ── Pre-check: reject strongly side-facing before spending API credits ──
     if _HAS_CV2 and _HAS_NUMPY:
         try:
@@ -1103,8 +1121,9 @@ def process_single_image(
 
     f_data = locals().get("face_data")
 
+    _tmpl = locals().get("_template", "passport")
     return _center_subject_in_passport_frame(
-        enh_rgb, alpha_cutout, frame_w, frame_h, bg_rgb, face_data=f_data
+        enh_rgb, alpha_cutout, frame_w, frame_h, bg_rgb, face_data=f_data, template=_tmpl
     )
 
 
@@ -1617,14 +1636,20 @@ def process():
     
     DPI = 300
     # Sheet dimensions based on paper size selection
-    if paper_size == "a4":
+    if paper_size == "12x16":
+        sheet_w, sheet_h = 3600, 4800   # 12×16 inches at 300 DPI
+        margin_x, margin_y, horizontal_gap = 30, 30, 30
+    elif paper_size == "a4":
         sheet_w, sheet_h = 2480, 3508   # A4: 8.27 × 11.69 inches at 300 DPI
         margin_x, margin_y, horizontal_gap = 20, 20, 20
     else:  # 4x6 (default)
         sheet_w, sheet_h = 1200, 1800   # 4×6 inches at 300 DPI
         margin_x, margin_y, horizontal_gap = 10, 10, 10
 
-    if template == "standard_id":
+    if template == "convocation":
+        passport_width  = int(request.form.get("width", 900))
+        passport_height = int(request.form.get("height", 1200))  # 3:4 ratio
+    elif template == "standard_id":
         passport_width = 480 
         passport_height = 600
     elif template == "square":
@@ -1662,7 +1687,7 @@ def process():
         try:
             img = process_single_image(
                 img_bytes, bg_rgb, passport_width, passport_height,
-                outfit=outfit, pre_cropped=pre_cropped
+                outfit=outfit, pre_cropped=pre_cropped, template=template
             )
             img = ImageOps.expand(img, border=border, fill="black")
             passport_images.append((img, copies))
@@ -1792,7 +1817,10 @@ def process_photo():
     template = request.form.get("template", "passport")
 
     DPI = 300
-    if template == "standard_id":
+    if template == "convocation":
+        passport_width = int(request.form.get("width", 900))
+        passport_height = int(request.form.get("height", 1200))
+    elif template == "standard_id":
         passport_width = 480
         passport_height = 600
     elif template == "square":
@@ -1814,7 +1842,7 @@ def process_photo():
 
     try:
         img = process_single_image(
-            img_bytes, bg_rgb, passport_width, passport_height, outfit=outfit
+            img_bytes, bg_rgb, passport_width, passport_height, outfit=outfit, template=template
         )
     except Exception as e:
         err_str = str(e)

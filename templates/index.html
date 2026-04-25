@@ -393,6 +393,45 @@
     }
     .size-card.active .size-card-badge { background: var(--primary); color: #fff; }
 
+    /* Convocation Gown Sub-panel */
+    .conv-gown-panel {
+      background: linear-gradient(135deg, #1a1a2e, #16213e);
+      border: 1px solid rgba(212, 160, 23, 0.3);
+      border-radius: var(--radius); padding: 16px;
+      margin-top: 12px;
+      animation: slideDown .3s ease;
+    }
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .conv-gown-title {
+      font-weight: 700; font-size: .85rem; color: #d4a017;
+      margin: 0 0 10px 0; letter-spacing: .03em;
+    }
+    .conv-gown-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+    }
+    @media (max-width: 600px) {
+      .conv-gown-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .conv-gown-card {
+      background: rgba(255,255,255,0.05); border: 1.5px solid rgba(255,255,255,0.1);
+      border-radius: 10px; padding: 10px 6px; text-align: center;
+      cursor: pointer; transition: all .2s;
+    }
+    .conv-gown-card:hover {
+      background: rgba(255,255,255,0.1); border-color: rgba(212,160,23,0.4);
+      transform: translateY(-2px);
+    }
+    .conv-gown-card.active {
+      background: rgba(212,160,23,0.15); border-color: #d4a017;
+      box-shadow: 0 0 12px rgba(212,160,23,0.2);
+    }
+    .conv-gown-icon { font-size: 1.5rem; margin-bottom: 4px; }
+    .conv-gown-name { font-weight: 700; font-size: .75rem; color: #fff; }
+    .conv-gown-desc { font-size: .62rem; color: rgba(255,255,255,0.5); margin-top: 2px; }
+
     .custom-size-panel {
       background: var(--card); border: 1px solid var(--border);
       border-radius: var(--radius); padding: 16px;
@@ -1121,11 +1160,11 @@
           <div class="size-card-dim">5 : 7 ratio</div>
           <div class="size-card-countries">Canada Passport</div>
         </div>
-        <div class="size-card" data-template="passport" data-w="600" data-h="900" data-lbl="10 × 15 cm" id="sizeCard3">
-          <div class="size-card-flag" style="font-size:.9rem;font-weight:800;letter-spacing:1px;">CV</div>
-          <div class="size-card-name">10 × 15 cm</div>
-          <div class="size-card-dim">2 : 3 ratio</div>
-          <div class="size-card-countries">Convocation · Graduation</div>
+        <div class="size-card" data-template="convocation" data-w="900" data-h="1200" data-lbl="12 × 16 inch" id="sizeCard3">
+          <div class="size-card-flag" style="font-size:1.2rem;">🎓</div>
+          <div class="size-card-name">12 × 16 inch</div>
+          <div class="size-card-dim">3 : 4 portrait</div>
+          <div class="size-card-countries">Convocation · Graduation Frame</div>
         </div>
         <div class="size-card" data-template="custom" data-w="600" data-h="750" data-lbl="Custom" id="sizeCardCustom">
           <div class="size-card-flag">⚙️</div>
@@ -1320,6 +1359,33 @@
         </div>
       </div>
 
+      <!-- Convocation Gown Style Sub-options -->
+      <div class="conv-gown-panel" id="convGownPanel" style="display:none;">
+        <p class="conv-gown-title">Choose Gown Style</p>
+        <div class="conv-gown-grid">
+          <div class="conv-gown-card active" data-gown="convocation_black" id="gownBlack">
+            <div class="conv-gown-icon">🎓</div>
+            <div class="conv-gown-name">Classic Black</div>
+            <div class="conv-gown-desc">Black gown + mortarboard cap</div>
+          </div>
+          <div class="conv-gown-card" data-gown="convocation_red" id="gownRed">
+            <div class="conv-gown-icon" style="color:#c0392b;">🎓</div>
+            <div class="conv-gown-name">Red Sash</div>
+            <div class="conv-gown-desc">With maroon/red stole</div>
+          </div>
+          <div class="conv-gown-card" data-gown="convocation_gold" id="gownGold">
+            <div class="conv-gown-icon" style="color:#d4a017;">🎓</div>
+            <div class="conv-gown-name">Gold Sash</div>
+            <div class="conv-gown-desc">With golden stole</div>
+          </div>
+          <div class="conv-gown-card" data-gown="convocation_phd" id="gownPhd">
+            <div class="conv-gown-icon">🎩</div>
+            <div class="conv-gown-name">PhD Regalia</div>
+            <div class="conv-gown-desc">Doctoral gown + hood</div>
+          </div>
+        </div>
+      </div>
+
       <div class="outfit-note">
         <strong>How it works:</strong> Our AI replaces clothing below the chin with professional attire while keeping your face perfectly unchanged. The outfit blends naturally with your photo's lighting and skin tone.
       </div>
@@ -1406,6 +1472,7 @@
           <div class="format-row">
             <button class="format-btn paper-btn active" data-paper="4x6" id="paper4x6">4×6"<br/><span style="font-size:.65rem;font-weight:400">Photo paper</span></button>
             <button class="format-btn paper-btn" data-paper="a4" id="paperA4">A4<br/><span style="font-size:.65rem;font-weight:400">Full sheet</span></button>
+            <button class="format-btn paper-btn" data-paper="12x16" id="paper12x16">12×16"<br/><span style="font-size:.65rem;font-weight:400">Frame size</span></button>
           </div>
         </div>
 
@@ -2657,12 +2724,29 @@
     card.addEventListener('click', () => {
       document.querySelectorAll('.outfit-card').forEach(c => c.classList.remove('active'));
       card.classList.add('active');
-      state.outfit = card.dataset.outfit;
+      const baseOutfit = card.dataset.outfit;
+
+      // Show/hide convocation gown sub-panel
+      const gownPanel = $('convGownPanel');
+      if (baseOutfit === 'convocation' && gownPanel) {
+        gownPanel.style.display = 'block';
+        // Use the selected gown variant (default: convocation_black)
+        const activeGown = gownPanel.querySelector('.conv-gown-card.active');
+        state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_black';
+      } else {
+        if (gownPanel) gownPanel.style.display = 'none';
+        state.outfit = baseOutfit;
+      }
 
       // Update outfit indicator in preview
       const outfitNote = $('previewOutfitNote');
       const outfitLabel = $('previewOutfitLabel');
-      const outfitNames = { none:'Original', shirt:'Formal Shirt', blazer:'Blazer', suit:'Full Suit', convocation:'Convocation Gown' };
+      const outfitNames = {
+        none:'Original', shirt:'Formal Shirt', blazer:'Blazer', suit:'Full Suit',
+        convocation:'Convocation Gown', convocation_black:'Classic Black Gown',
+        convocation_red:'Red Sash Gown', convocation_gold:'Gold Sash Gown',
+        convocation_phd:'PhD Regalia'
+      };
       if (outfitNote && outfitLabel) {
         if (state.outfit === 'none') {
           outfitNote.style.display = 'none';
@@ -2679,9 +2763,50 @@
           // Restore user's actual photo
           const photoSrc = state.croppedUrl || (getSelectedPhoto() ? getSelectedPhoto().url : null);
           if (photoSrc) previewImg.src = photoSrc;
-        } else if (OUTFIT_SAMPLES[state.outfit]) {
+        } else if (OUTFIT_SAMPLES[baseOutfit]) {
           // Show outfit sample reference image
-          previewImg.src = OUTFIT_SAMPLES[state.outfit];
+          previewImg.src = OUTFIT_SAMPLES[baseOutfit];
+        }
+      }
+    });
+  });
+
+  // Convocation gown style selection
+  document.querySelectorAll('.conv-gown-card').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('.conv-gown-card').forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+      state.outfit = card.dataset.gown;
+      // Update label
+      const outfitLabel = $('previewOutfitLabel');
+      const gownNames = {
+        convocation_black:'Classic Black Gown', convocation_red:'Red Sash Gown',
+        convocation_gold:'Gold Sash Gown', convocation_phd:'PhD Regalia'
+      };
+      if (outfitLabel) outfitLabel.textContent = gownNames[state.outfit] || state.outfit;
+    });
+  });
+
+  // Auto-link: when convocation size is selected, auto-select convocation outfit + 12x16 paper
+  document.querySelectorAll('.size-card').forEach(card => {
+    card.addEventListener('click', () => {
+      if (card.dataset.template === 'convocation') {
+        // Auto-select convocation outfit
+        const convCard = $('outfitConvocation');
+        if (convCard) {
+          document.querySelectorAll('.outfit-card').forEach(c => c.classList.remove('active'));
+          convCard.classList.add('active');
+          const gownPanel = $('convGownPanel');
+          if (gownPanel) gownPanel.style.display = 'block';
+          const activeGown = gownPanel ? gownPanel.querySelector('.conv-gown-card.active') : null;
+          state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_black';
+        }
+        // Auto-select 12x16 paper
+        const paper12 = $('paper12x16');
+        if (paper12) {
+          document.querySelectorAll('.paper-btn').forEach(b => b.classList.remove('active'));
+          paper12.classList.add('active');
+          state.paperSize = '12x16';
         }
       }
     });
@@ -2718,7 +2843,7 @@
       // Update preview aspect ratio
       ['printPreview', 'printPreviewMini'].forEach(id => {
         const el = $(id);
-        if (el) el.style.aspectRatio = state.paperSize === 'a4' ? '210 / 297' : '4 / 6';
+        if (el) el.style.aspectRatio = state.paperSize === 'a4' ? '210 / 297' : state.paperSize === '12x16' ? '12 / 16' : '4 / 6';
       });
       updatePrintPreview();
     });
