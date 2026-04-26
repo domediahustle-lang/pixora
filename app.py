@@ -1095,11 +1095,11 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
     uw, uh = user_rgb.size
 
     # ── 3. Calculate head extraction region ──
-    # Cut just below the chin — include ONLY skin (jaw curve), NOT clothing.
-    # The gown's collar will cover the neck-to-gown transition naturally.
-    chin_y = face_y + face_h + int(face_h * 0.05)  # Tight: right at jawline
-    # Minimal neck margin — just enough for anti-aliasing feather
-    cut_y = min(chin_y + int(face_h * 0.08), uh)
+    # Cut at the jawline — NO neck exposed.
+    # The gown's V-neck collar sits high enough to fully cover the transition.
+    chin_y = face_y + face_h  # Exactly at jawline (face bbox bottom)
+    # Minimal extension — just enough for anti-aliasing feather
+    cut_y = min(chin_y + int(face_h * 0.02), uh)
 
     # Head center X
     head_cx = face_x + face_w // 2
@@ -1154,41 +1154,86 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
 
     # Position head so chin sits just above the gown's collar.
     # The gown collar will naturally cover the neck transition.
-    overlap = int(scaled_face_h * 0.10)  # Small overlap — just enough for collar coverage
+    overlap = int(scaled_face_h * 0.45)  # Collar covers transition zone without obscuring chin
     head_paste_y = extra_top + gown_neck_y - scaled_cut_y + overlap
     head_paste_x = (out_w // 2) - scaled_head_cx
 
-    # Crop the user image to just the head (up to chin + tiny margin)
-    head_region = user_scaled.crop((0, 0, scaled_w, scaled_cut_y))
+    # Crop the user image to JUST the head — tight crop eliminates shoulder/shirt ghosts.
+    # 1.5x face width captures head + ears while excluding the shirt collar area.
+    head_crop_w = int(scaled_face_w * 1.5)
+    head_crop_left = max(0, scaled_head_cx - head_crop_w // 2)
+    head_crop_right = min(scaled_w, head_crop_left + head_crop_w)
+    head_crop_left = max(0, head_crop_right - head_crop_w)  # Re-adjust if right was clamped
+    head_region = user_scaled.crop((head_crop_left, 0, head_crop_right, scaled_cut_y))
+    # Adjust paste X to account for the narrower crop
+    head_paste_x = (out_w // 2) - (scaled_head_cx - head_crop_left)
 
-    # Create a tight feather mask at the bottom edge ONLY.
-    # This is a thin anti-aliasing feather (20px), NOT a long gradient.
-    # Since we cut at the chin, there's no clothing to ghost through.
-    FEATHER_PX = 20  # Thin anti-aliasing feather
-    head_mask = head_region.split()[3].copy()
+    # ── Build refined head mask ──
+    # Combines BG-removal alpha with:
+    #   (a) Progressive side fade below jawline — eliminates shirt collar ghosts
+    #   (b) Bottom feather — smooth anti-aliased transition into gown collar
+    #   (c) Skin-to-collar color blending at the jaw boundary
+    import numpy as np
+    hr_w, hr_h = head_region.size
+    alpha_arr = np.array(head_region.split()[3], dtype=np.float32)
 
-    mask_data = list(head_mask.getdata())
-    mask_w, mask_h = head_mask.size
-    for y_px in range(mask_h):
-        dist_from_bottom = mask_h - 1 - y_px
+    # Jaw Y position within the cropped head region
+    jaw_y_in_crop = scaled_chin_y  # chin is at this Y in the cropped region
+    FEATHER_PX = 18  # Bottom feather pixels
+    SIDE_FADE_START = max(0, jaw_y_in_crop - int(scaled_face_h * 0.15))
+
+    # Vectorized: create x-distance array once
+    x_coords = np.arange(hr_w, dtype=np.float32)
+    cx = hr_w / 2.0
+
+    for y_px in range(hr_h):
+        # (a) Side fade: progressively narrow the visible width below jawline
+        if y_px > SIDE_FADE_START:
+            progress = (y_px - SIDE_FADE_START) / max(1, hr_h - SIDE_FADE_START)
+            # Visible width narrows from 100% to 60% at the bottom
+            visible_half_w = cx * (1.0 - 0.4 * progress)
+            fade_zone = max(8, cx * 0.12)  # 12% fade zone, min 8px
+            dist_from_center = np.abs(x_coords - cx)
+            side_fade = np.clip(1.0 - (dist_from_center - visible_half_w + fade_zone) / fade_zone, 0.0, 1.0)
+            alpha_arr[y_px, :] *= side_fade
+
+        # (b) Bottom feather: linear fade in last FEATHER_PX rows
+        dist_from_bottom = hr_h - 1 - y_px
         if dist_from_bottom < FEATHER_PX:
-            # Sharp linear fade over just 20 pixels
-            fade = dist_from_bottom / max(1, FEATHER_PX)
-            for x_px in range(mask_w):
-                idx = y_px * mask_w + x_px
-                mask_data[idx] = int(mask_data[idx] * fade)
-    head_mask.putdata(mask_data)
+            alpha_arr[y_px, :] *= dist_from_bottom / FEATHER_PX
+
+    head_mask = Image.fromarray(alpha_arr.clip(0, 255).astype(np.uint8), mode="L")
+
+    # (c) Skin-to-collar color blending at the jaw boundary.
+    # Sample gown collar color and blend the bottom edge of the head toward it.
+    # This eliminates the visible skin-tone mismatch at the transition.
+    BLEND_ZONE = 25  # pixels of color blending above the bottom
+    head_rgb_arr = np.array(head_region.convert("RGB"), dtype=np.float32)
+    # Sample gown collar color from just below where the head will be pasted
+    gown_sample_y = min(gown_h - 1, gown_neck_y + 10)
+    gown_rgb = np.array(gown.convert("RGB"), dtype=np.float32)
+    collar_strip = gown_rgb[gown_sample_y, gown_w // 4 : gown_w * 3 // 4, :]
+    # Use median color of the collar center strip
+    collar_color = np.median(collar_strip, axis=0)
+    for y_px in range(max(0, hr_h - BLEND_ZONE), hr_h):
+        blend_t = (y_px - (hr_h - BLEND_ZONE)) / max(1, BLEND_ZONE)
+        blend_t = blend_t ** 1.5  # Ease-in: subtle at top, stronger at bottom
+        head_rgb_arr[y_px, :, :] = head_rgb_arr[y_px, :, :] * (1.0 - blend_t) + collar_color * blend_t
+    # Rebuild head_region RGBA with blended colors
+    blended_rgb = Image.fromarray(head_rgb_arr.clip(0, 255).astype(np.uint8), mode="RGB")
+    head_region = Image.merge("RGBA", (*blended_rgb.split(), head_region.split()[3]))
 
     # Paste head onto output — gown collar covers the chin-to-neck transition
     output.paste(head_region, (head_paste_x, head_paste_y), head_mask)
 
-    print(f"[gown] Head pasted at ({head_paste_x}, {head_paste_y}), out_size={out_w}x{out_h}", flush=True)
+    print(f"[gown] Head pasted at ({head_paste_x}, {head_paste_y}), crop_w={head_crop_w} out={out_w}x{out_h}", flush=True)
 
     # ── 7. Overlay graduation cap BEFORE final resize ──
     # The pre-resize canvas (out_w × out_h) has more headroom above the face
     # than the final 1024×1024, so the cap fits naturally.
+    # NOTE: face_x within cropped region = scaled_face_x - head_crop_left
     cap_face_box = (
-        head_paste_x + scaled_face_x,
+        head_paste_x + (scaled_face_x - head_crop_left),
         head_paste_y + scaled_face_y,
         scaled_face_w,
         scaled_face_h,
@@ -1221,35 +1266,26 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
 def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
     """
     Main outfit function.
-    For convocation outfits: uses deterministic template compositing (head on gown body).
-    For regular outfits: Cloudinary first (fast, reliable for clothing swap), Gemini fallback.
+    All outfits: Cloudinary gen_replace first (fast, reliable), Gemini fallback.
+    Convocation outfits get a graduation cap overlay applied after the outfit swap.
     """
     if outfit_type not in OUTFIT_CLOUDINARY:
         return image_bytes
 
     is_convocation = outfit_type.startswith("convocation")
 
-    if is_convocation:
-        # CONVOCATION: deterministic template compositing
-        # Pastes user's head onto pre-made gown body template
-        print(f"[outfit] Convocation: using template compositing for '{outfit_type}'", flush=True)
-        result = _composite_head_on_gown(image_bytes, outfit_type)
-        if result and result != image_bytes:
-            return result
-        print("[outfit] Template compositing failed, trying Cloudinary fallback...", flush=True)
-        # Fallback: try Cloudinary AI (unreliable but better than nothing)
-        result = _apply_outfit_cloudinary(image_bytes, outfit_type)
-        if result is not None:
-            result = _overlay_graduation_cap(result, face_box=None)
-            return result
-        return image_bytes
-    else:
-        # REGULAR OUTFITS: Cloudinary first (fast, reliable)
-        result = _apply_outfit_cloudinary(image_bytes, outfit_type)
-        if result is not None:
-            return result
+    # Try Cloudinary gen_replace first (fast, reliable)
+    result = _apply_outfit_cloudinary(image_bytes, outfit_type)
+    if result is None:
         print("[outfit] Cloudinary failed, trying Gemini fallback...", flush=True)
-        return _apply_outfit_gemini(image_bytes, outfit_type)
+        result = _apply_outfit_gemini(image_bytes, outfit_type)
+
+    # For convocation outfits, overlay the graduation cap
+    if is_convocation and result and result != image_bytes:
+        print(f"[outfit] Adding graduation cap for '{outfit_type}'...", flush=True)
+        result = _overlay_graduation_cap(result, face_box=None)
+
+    return result
 
 
 
@@ -1302,19 +1338,19 @@ def _overlay_graduation_cap(image_bytes: bytes, face_box: tuple = None) -> bytes
                 print("[cap] Using heuristic face position", flush=True)
 
         # Size cap adaptively based on face-to-image ratio:
-        #   close-up (face > 40% img): smaller cap (0.90x)
-        #   half-body (15-40%): medium cap (1.00x)
-        #   full-body (< 15%): larger cap (1.20x)
+        #   close-up (face > 40% img): cap at 1.10x face width
+        #   half-body (15-40%): cap at 1.20x face width
+        #   full-body (< 15%): cap at 1.40x face width
         face_ratio = face_h / img_h
         if face_ratio > 0.40:
-            cap_mult = 0.90
+            cap_mult = 1.10
         elif face_ratio > 0.15:
-            cap_mult = 1.00
-        else:
             cap_mult = 1.20
+        else:
+            cap_mult = 1.40
         cap_w = int(face_w * cap_mult)
-        # Clamp cap to max 45% of image width
-        cap_w = min(cap_w, int(img_w * 0.45))
+        # Clamp cap to max 55% of image width
+        cap_w = min(cap_w, int(img_w * 0.55))
         cap_h = int(cap_img.height * cap_w / cap_img.width)
         cap_resized = cap_img.resize((cap_w, cap_h), Image.LANCZOS)
         print(f"[cap] face_ratio={face_ratio:.2f} cap_mult={cap_mult} cap_size={cap_w}x{cap_h}", flush=True)
@@ -1324,24 +1360,40 @@ def _overlay_graduation_cap(image_bytes: bytes, face_box: tuple = None) -> bytes
         head_center_x = int(face_center_x * 0.7 + (img_w // 2) * 0.3)
         cap_x = head_center_x - cap_w // 2
 
-        # Vertical: position cap so dome sits ON the skull.
-        # Measured from cap PNG: dome bottom rim is at 67% of cap height.
-        # We want that rim to sit at the top of the face bbox (forehead).
-        # On the pre-resize canvas, face_top has room above for the cap.
+        # Vertical: position cap so dome sits firmly ON the skull.
+        # Cap PNG analysis: dome bottom rim is at 67% of cap height.
+        # Reference photos show the dome bottom should be at mid-forehead
+        # (roughly 40-50% into the face bbox from top).
+        # face_top in OpenCV ≈ forehead/eyebrow line.
         dome_bottom_ratio = 0.67
         cap_y = face_top - int(cap_h * dome_bottom_ratio)
-        # Nudge down slightly so dome hugs the skull tighter
-        cap_y += int(face_h * 0.15)
+        # Push dome down so rim sits at forehead level (above eyebrows).
+        # 30% of face_h places the dome rim at the upper forehead,
+        # ensuring it doesn't cover the eyes.
+        cap_y += int(face_h * 0.30)
 
-        # Clamp to image bounds
+        # Clamp horizontal only
         cap_x = max(0, min(cap_x, img_w - cap_w))
-        cap_y = max(0, cap_y)
+
+        # Handle negative cap_y: instead of clamping to 0 (which makes the
+        # cap float), crop the top of the cap so the dome still sits at
+        # the correct position on the skull. We sacrifice some mortarboard
+        # but the dome placement is always correct.
+        if cap_y < 0:
+            crop_top = abs(cap_y)
+            # Only crop if we'd still have at least 30% of the cap visible
+            if crop_top < cap_h * 0.70:
+                cap_resized = cap_resized.crop((0, crop_top, cap_w, cap_h))
+                cap_h = cap_resized.height
+                print(f"[cap] Cropped {crop_top}px from top (cap_y was {cap_y})", flush=True)
+                cap_y = 0
+            else:
+                cap_y = 0  # Extreme case: just clamp
 
         # Composite
         img.paste(cap_resized, (cap_x, cap_y), cap_resized)
 
         buf = BytesIO()
-        # Convert back to RGB for JPEG compatibility
         result = img.convert("RGB")
         result.save(buf, format="PNG")
         buf.seek(0)
@@ -1526,6 +1578,22 @@ def process_single_image(
     # NON-CROPPED PATH: Full pipeline with Cloudinary enhancement + ICAO framing
     # ═══════════════════════════════════════════════════════════════════
 
+    # Template-composited convocation: skip all the heavy processing.
+    # The composite already has the gown, cap, and correct proportions.
+    if _is_template_composite and _template == "convocation":
+        print("[non-cropped] Template composite detected — skipping bg removal, going straight to backdrop")
+        comp_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
+        resized_rgb = comp_img.resize((frame_w, frame_h), Image.LANCZOS)
+        import numpy as np
+        arr = np.array(resized_rgb)
+        gray = np.mean(arr, axis=2)
+        alpha_arr = np.where(gray > 15, 255, 0).astype(np.uint8)
+        resized_alpha = Image.fromarray(alpha_arr, mode="L")
+        return _convocation_composite(
+            resized_rgb, resized_alpha, frame_w, frame_h,
+            backdrop_style=_conv_bg, custom_bg_bytes=_conv_bg_image,
+        )
+
     # Save original input dimensions BEFORE APIs may change them
     _orig_input = Image.open(BytesIO(input_image_bytes))
     orig_canvas_w, orig_canvas_h = _orig_input.size
@@ -1705,30 +1773,9 @@ def api_outfit_prep():
     if len(img_bytes) < 500:
         return jsonify({"error": "Image too small"}), 400
 
-    is_convocation = outfit_type.startswith("convocation")
-
-    # For convocation: do FULL server-side swap (gown + cap overlay)
-    # because cap overlay requires face detection + image compositing
-    if is_convocation:
-        try:
-            print(f"[outfit-prep] Convocation: full server-side swap for {outfit_type}", flush=True)
-            result = _apply_outfit(img_bytes, outfit_type)
-            if result and result != img_bytes:
-                result_b64 = base64.b64encode(result).decode("utf-8")
-                print(f"[outfit-prep] Convocation done: {len(result):,} bytes", flush=True)
-                return jsonify({
-                    "server_processed": True,
-                    "image_b64": result_b64,
-                    "mime_type": "image/png",
-                })
-            else:
-                print("[outfit-prep] Convocation: swap returned original", flush=True)
-                return jsonify({"error": "Outfit swap failed"}), 500
-        except Exception as e:
-            print(f"[outfit-prep] Convocation error: {e}", flush=True)
-            return jsonify({"error": "Outfit processing failed"}), 500
-
-    # For regular outfits: use two-step URL approach (fast, avoids timeout)
+    # All outfits use Cloudinary two-step URL approach:
+    # 1. Upload image to Cloudinary (~1-2s)
+    # 2. Return gen_replace transformation URL for browser to fetch directly
     cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
     if not cloud_name or not os.getenv("CLOUDINARY_API_KEY"):
         return jsonify({"error": "Cloudinary not configured"}), 503
