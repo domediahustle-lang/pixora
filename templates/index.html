@@ -2961,6 +2961,11 @@
           paper12.classList.add('active');
           state.paperSize = '12x16';
         }
+        // Convocation = single portrait per sheet
+        setCopies(1);
+      } else {
+        // Non-convocation: reset to default 6 copies
+        setCopies(6);
       }
     });
   });
