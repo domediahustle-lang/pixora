@@ -1454,35 +1454,22 @@
       <div class="conv-gown-panel" id="convGownPanel" style="display:none;">
         <p class="conv-gown-title">Choose Gown Style</p>
         <div class="conv-gown-grid">
-          <div class="conv-gown-card active" data-gown="convocation_black" id="gownBlack">
-            <img src="/static/gown_style_black.png" alt="Classic Black" loading="lazy"/>
+          <div class="conv-gown-card active" data-gown="convocation_tu" id="gownTU">
+            <img src="/static/gown_tu.png" alt="TU Gown" loading="lazy"/>
             <div class="conv-gown-label">
-              <div class="conv-gown-name">Classic Black</div>
-              <div class="conv-gown-desc">Gold V-sash + certificate</div>
+              <div class="conv-gown-name">TU</div>
+              <div class="conv-gown-desc">Tribhuvan University</div>
             </div>
           </div>
-          <div class="conv-gown-card" data-gown="convocation_red" id="gownRed">
-            <img src="/static/gown_style_red.png" alt="Red Sash" loading="lazy"/>
+          <div class="conv-gown-card" data-gown="convocation_pu" id="gownPU">
+            <img src="/static/gown_pu.png" alt="PU Gown" loading="lazy"/>
             <div class="conv-gown-label">
-              <div class="conv-gown-name">Colorful Sash</div>
-              <div class="conv-gown-desc">Purple & gold stole</div>
-            </div>
-          </div>
-          <div class="conv-gown-card" data-gown="convocation_gold" id="gownGold">
-            <img src="/static/gown_style_gold.png" alt="Gold Sash" loading="lazy"/>
-            <div class="conv-gown-label">
-              <div class="conv-gown-name">Gold Sash</div>
-              <div class="conv-gown-desc">Gold & black stole</div>
-            </div>
-          </div>
-          <div class="conv-gown-card" data-gown="convocation_phd" id="gownPhd">
-            <img src="/static/gown_phd.png" alt="PhD Regalia" loading="lazy"/>
-            <div class="conv-gown-label">
-              <div class="conv-gown-name">PhD Regalia</div>
-              <div class="conv-gown-desc">Doctoral gown</div>
+              <div class="conv-gown-name">PU</div>
+              <div class="conv-gown-desc">Pokhara University</div>
             </div>
           </div>
         </div>
+
       </div>
 
       <div class="outfit-note">
@@ -2827,11 +2814,9 @@
     shirt: '/static/outfit_shirt.png',
     blazer: '/static/outfit_blazer.png',
     suit: '/static/outfit_suit.png',
-    convocation: '/static/gown_style_black.png',
-    convocation_black: '/static/gown_style_black.png',
-    convocation_red: '/static/gown_style_red.png',
-    convocation_gold: '/static/gown_style_gold.png',
-    convocation_phd: '/static/gown_phd.png'
+    convocation: '/static/gown_tu.png',
+    convocation_tu: '/static/gown_tu.png',
+    convocation_pu: '/static/gown_pu.png'
   };
 
   document.querySelectorAll('.outfit-card').forEach(card => {
@@ -2846,9 +2831,9 @@
       if (baseOutfit === 'convocation' && gownPanel) {
         gownPanel.style.display = 'block';
         if (bgPanel) bgPanel.style.display = 'block';
-        // Use the selected gown variant (default: convocation_black)
+        // Use the selected gown variant (default: convocation_tu)
         const activeGown = gownPanel.querySelector('.conv-gown-card.active');
-        state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_black';
+        state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_tu';
       } else {
         if (gownPanel) gownPanel.style.display = 'none';
         if (bgPanel) bgPanel.style.display = 'none';
@@ -2860,9 +2845,8 @@
       const outfitLabel = $('previewOutfitLabel');
       const outfitNames = {
         none:'Original', shirt:'Formal Shirt', blazer:'Blazer', suit:'Full Suit',
-        convocation:'Convocation Gown', convocation_black:'Classic Black Gown',
-        convocation_red:'Red Sash Gown', convocation_gold:'Gold Sash Gown',
-        convocation_phd:'PhD Regalia'
+        convocation:'Convocation Gown', convocation_tu:'TU Gown',
+        convocation_pu:'PU Gown'
       };
       if (outfitNote && outfitLabel) {
         if (state.outfit === 'none') {
@@ -2899,8 +2883,7 @@
       // Update label
       const outfitLabel = $('previewOutfitLabel');
       const gownNames = {
-        convocation_black:'Classic Black Gown', convocation_red:'Colorful Sash Gown',
-        convocation_gold:'Gold Sash Gown', convocation_phd:'PhD Regalia'
+        convocation_tu:'TU Gown', convocation_pu:'PU Gown'
       };
       if (outfitLabel) outfitLabel.textContent = gownNames[state.outfit] || state.outfit;
 
@@ -2952,7 +2935,7 @@
           const bgPanel = $('convBgPanel');
           if (bgPanel) bgPanel.style.display = 'block';
           const activeGown = gownPanel ? gownPanel.querySelector('.conv-gown-card.active') : null;
-          state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_black';
+          state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_tu';
         }
         // Auto-select 12x16 paper
         const paper12 = $('paper12x16');
