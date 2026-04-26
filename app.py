@@ -1002,11 +1002,227 @@ def _apply_outfit_gemini(image_bytes: bytes, outfit_type: str) -> bytes:
     return image_bytes
 
 
+# ── Template-based Convocation Gown Compositing ──
+# Deterministic: user's head is pasted onto pre-made gown body templates.
+# No AI variation — pixel-perfect, consistent results every time.
+
+_STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+_CAP_IMAGE_PATH = os.path.join(_STATIC_DIR, "graduation_cap.png")
+
+# Gown body templates: RGBA PNGs (1024×1024) with transparent background.
+# Each shows a headless body in a graduation gown from neck/collar down.
+GOWN_TEMPLATES = {
+    "convocation":       os.path.join(_STATIC_DIR, "gown_gold.png"),
+    "convocation_black": os.path.join(_STATIC_DIR, "gown_black.png"),
+    "convocation_gold":  os.path.join(_STATIC_DIR, "gown_gold.png"),
+    "convocation_red":   os.path.join(_STATIC_DIR, "gown_red.png"),
+    "convocation_phd":   os.path.join(_STATIC_DIR, "gown_phd.png"),
+}
+
+
+def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
+    """Composite the user's head onto a pre-made gown body template.
+
+    Pipeline:
+    1. Remove background from user photo
+    2. Detect face with OpenCV → find chin position
+    3. Load gown template for the selected style
+    4. Scale user's head to match gown's neck opening
+    5. Paste head on top of gown body with gradient blending
+    6. Overlay graduation cap
+    7. Return composited result as PNG bytes
+
+    Returns image bytes (PNG) with the composited result.
+    """
+    from PIL import ImageFilter
+
+    gown_path = GOWN_TEMPLATES.get(outfit_type)
+    if not gown_path or not os.path.exists(gown_path):
+        print(f"[gown] Template not found for {outfit_type}, using original", flush=True)
+        return image_bytes
+
+    try:
+        gown = Image.open(gown_path).convert("RGBA")
+    except Exception as e:
+        print(f"[gown] Failed to load template: {e}", flush=True)
+        return image_bytes
+
+    gown_w, gown_h = gown.size
+    print(f"[gown] Template: {outfit_type} ({gown_w}×{gown_h})", flush=True)
+
+    # ── 1. Remove background from user photo ──
+    bg_bytes = _remove_background_api(image_bytes)
+    if bg_bytes:
+        user_rgba = Image.open(BytesIO(bg_bytes)).convert("RGBA")
+        print(f"[gown] BG removed: {user_rgba.size}", flush=True)
+    else:
+        # Fallback: use original with white bg as-is
+        print("[gown] BG removal failed, using original image", flush=True)
+        user_rgba = Image.open(BytesIO(image_bytes)).convert("RGBA")
+
+    user_rgb = user_rgba.convert("RGB")
+    user_alpha = user_rgba.split()[3]
+
+    # ── 2. Detect face with OpenCV ──
+    face_box = None
+    if _HAS_CV2 and _HAS_NUMPY:
+        try:
+            import numpy as np
+            gray = cv2.cvtColor(np.array(user_rgb), cv2.COLOR_RGB2GRAY)
+            face_cascade = cv2.CascadeClassifier(
+                cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+            )
+            faces = face_cascade.detectMultiScale(gray, 1.1, 5, minSize=(50, 50))
+            if len(faces) > 0:
+                fx, fy, fw, fh = max(faces, key=lambda f: f[2] * f[3])
+                face_box = (int(fx), int(fy), int(fw), int(fh))
+                print(f"[gown] Face detected: x={fx} y={fy} w={fw} h={fh}", flush=True)
+        except Exception as e:
+            print(f"[gown] Face detection error: {e}", flush=True)
+
+    if not face_box:
+        # Heuristic fallback: assume face centered in upper portion
+        uw, uh = user_rgb.size
+        face_box = (
+            int(uw * 0.25),   # x
+            int(uh * 0.08),   # y
+            int(uw * 0.50),   # w
+            int(uh * 0.35),   # h
+        )
+        print(f"[gown] Using heuristic face box: {face_box}", flush=True)
+
+    face_x, face_y, face_w, face_h = face_box
+    uw, uh = user_rgb.size
+
+    # ── 3. Calculate head extraction region ──
+    # Cut just below the chin — include ONLY skin (jaw curve), NOT clothing.
+    # The gown's collar will cover the neck-to-gown transition naturally.
+    chin_y = face_y + face_h + int(face_h * 0.05)  # Tight: right at jawline
+    # Minimal neck margin — just enough for anti-aliasing feather
+    cut_y = min(chin_y + int(face_h * 0.08), uh)
+
+    # Head center X
+    head_cx = face_x + face_w // 2
+
+    # ── 4. Scale head to match gown template ──
+    # The user's face width should be ~28-32% of gown width for natural proportions.
+    # (Average head width vs shoulder width ratio in graduation photos)
+    target_face_w = int(gown_w * 0.30)
+    head_scale = target_face_w / max(1, face_w)
+
+    # Scale the entire user image
+    scaled_w = max(1, int(uw * head_scale))
+    scaled_h = max(1, int(uh * head_scale))
+    user_scaled = user_rgba.resize((scaled_w, scaled_h), Image.LANCZOS)
+
+    # Update positions after scaling
+    scaled_cut_y = int(cut_y * head_scale)
+    scaled_head_cx = int(head_cx * head_scale)
+    scaled_face_x = int(face_x * head_scale)
+    scaled_face_y = int(face_y * head_scale)
+    scaled_face_w = int(face_w * head_scale)
+    scaled_face_h = int(face_h * head_scale)
+    scaled_chin_y = int(chin_y * head_scale)
+
+    print(f"[gown] head_scale={head_scale:.2f} scaled_face={scaled_face_w}x{scaled_face_h} cut_y={scaled_cut_y}", flush=True)
+
+    # ── 5. Find gown's neck merge point ──
+    # Scan gown alpha to find where the body starts (first substantial row).
+    # Skip the top 5% of the image to avoid stray alpha pixels.
+    gown_alpha = gown.split()[3]
+    gown_neck_y = int(gown_h * 0.05)  # Default: 5% from top
+    start_scan = int(gown_h * 0.02)
+    for row_y in range(start_scan, gown_h):
+        row_pixels = list(gown_alpha.crop((0, row_y, gown_w, row_y + 1)).getdata())
+        opaque_count = sum(1 for p in row_pixels if p > 128)
+        if opaque_count > gown_w * 0.30:  # At least 30% of row is opaque
+            gown_neck_y = row_y
+            break
+    print(f"[gown] Gown neck starts at y={gown_neck_y} (of {gown_h})", flush=True)
+
+    # ── 6. Composite head onto gown ──
+    # The output canvas needs to be tall enough for head + gown body.
+    head_above_gown = scaled_cut_y
+    extra_top = max(0, head_above_gown - gown_neck_y)
+
+    out_h = extra_top + gown_h
+    out_w = gown_w
+    output = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
+
+    # Paste gown template (shifted down by extra_top)
+    output.paste(gown, (0, extra_top), gown)
+
+    # Position head so chin sits just above the gown's collar.
+    # The gown collar will naturally cover the neck transition.
+    overlap = int(scaled_face_h * 0.10)  # Small overlap — just enough for collar coverage
+    head_paste_y = extra_top + gown_neck_y - scaled_cut_y + overlap
+    head_paste_x = (out_w // 2) - scaled_head_cx
+
+    # Crop the user image to just the head (up to chin + tiny margin)
+    head_region = user_scaled.crop((0, 0, scaled_w, scaled_cut_y))
+
+    # Create a tight feather mask at the bottom edge ONLY.
+    # This is a thin anti-aliasing feather (20px), NOT a long gradient.
+    # Since we cut at the chin, there's no clothing to ghost through.
+    FEATHER_PX = 20  # Thin anti-aliasing feather
+    head_mask = head_region.split()[3].copy()
+
+    mask_data = list(head_mask.getdata())
+    mask_w, mask_h = head_mask.size
+    for y_px in range(mask_h):
+        dist_from_bottom = mask_h - 1 - y_px
+        if dist_from_bottom < FEATHER_PX:
+            # Sharp linear fade over just 20 pixels
+            fade = dist_from_bottom / max(1, FEATHER_PX)
+            for x_px in range(mask_w):
+                idx = y_px * mask_w + x_px
+                mask_data[idx] = int(mask_data[idx] * fade)
+    head_mask.putdata(mask_data)
+
+    # Paste head onto output — gown collar covers the chin-to-neck transition
+    output.paste(head_region, (head_paste_x, head_paste_y), head_mask)
+
+    print(f"[gown] Head pasted at ({head_paste_x}, {head_paste_y}), out_size={out_w}x{out_h}", flush=True)
+
+    # ── 7. Overlay graduation cap BEFORE final resize ──
+    # The pre-resize canvas (out_w × out_h) has more headroom above the face
+    # than the final 1024×1024, so the cap fits naturally.
+    cap_face_box = (
+        head_paste_x + scaled_face_x,
+        head_paste_y + scaled_face_y,
+        scaled_face_w,
+        scaled_face_h,
+    )
+    print(f"[gown] Cap face_box (pre-resize): {cap_face_box}", flush=True)
+
+    # Convert to bytes for cap overlay
+    buf = BytesIO()
+    output.convert("RGB").save(buf, format="PNG")
+    buf.seek(0)
+    capped_bytes = _overlay_graduation_cap(buf.getvalue(), face_box=cap_face_box)
+
+    # Reload with cap applied
+    output = Image.open(BytesIO(capped_bytes)).convert("RGBA")
+
+    # Resize output to gown template's original size
+    if output.size[1] != gown_h or output.size[0] != gown_w:
+        output = output.resize((gown_w, gown_h), Image.LANCZOS)
+
+    # ── 8. Final output ──
+    buf = BytesIO()
+    output.convert("RGB").save(buf, format="PNG")
+    buf.seek(0)
+    result_bytes = buf.getvalue()
+
+    print(f"[gown] Template composite complete: {len(result_bytes):,} bytes", flush=True)
+    return result_bytes
+
+
 def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
     """
-    Main outfit function: tries best engine first, then fallback.
-    For convocation outfits: Gemini first (better at cap + face preservation).
-    For regular outfits: Cloudinary first (fast, reliable for clothing swap).
+    Main outfit function.
+    For convocation outfits: uses deterministic template compositing (head on gown body).
+    For regular outfits: Cloudinary first (fast, reliable for clothing swap), Gemini fallback.
     """
     if outfit_type not in OUTFIT_CLOUDINARY:
         return image_bytes
@@ -1014,35 +1230,17 @@ def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
     is_convocation = outfit_type.startswith("convocation")
 
     if is_convocation:
-        # Detect face on ORIGINAL image (before any AI modification)
-        face_box = None
-        if _HAS_CV2 and _HAS_NUMPY:
-            try:
-                import numpy as np
-                orig_img = Image.open(BytesIO(image_bytes)).convert("RGB")
-                gray = cv2.cvtColor(np.array(orig_img), cv2.COLOR_RGB2GRAY)
-                face_cascade = cv2.CascadeClassifier(
-                    cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-                )
-                faces = face_cascade.detectMultiScale(gray, 1.1, 5, minSize=(50, 50))
-                if len(faces) > 0:
-                    fx, fy, fw, fh = max(faces, key=lambda f: f[2] * f[3])
-                    face_box = (int(fx), int(fy), int(fw), int(fh))
-                    print(f"[outfit] Pre-detected face for cap: {face_box}", flush=True)
-            except Exception as e:
-                print(f"[outfit] Face pre-detection failed: {e}", flush=True)
-
-        # CONVOCATION: Gemini first (can add cap on head + keep face identical)
-        print("[outfit] Convocation: trying Gemini first (cap + face preservation)...", flush=True)
-        result = _apply_outfit_gemini(image_bytes, outfit_type)
-        if result is not None and result != image_bytes:
+        # CONVOCATION: deterministic template compositing
+        # Pastes user's head onto pre-made gown body template
+        print(f"[outfit] Convocation: using template compositing for '{outfit_type}'", flush=True)
+        result = _composite_head_on_gown(image_bytes, outfit_type)
+        if result and result != image_bytes:
             return result
-        # Fallback: Cloudinary for gown + overlay cap PNG on head
-        print("[outfit] Gemini failed, using Cloudinary gown + cap overlay...", flush=True)
+        print("[outfit] Template compositing failed, trying Cloudinary fallback...", flush=True)
+        # Fallback: try Cloudinary AI (unreliable but better than nothing)
         result = _apply_outfit_cloudinary(image_bytes, outfit_type)
         if result is not None:
-            # Add graduation cap using face position from ORIGINAL image
-            result = _overlay_graduation_cap(result, face_box=face_box)
+            result = _overlay_graduation_cap(result, face_box=None)
             return result
         return image_bytes
     else:
@@ -1054,9 +1252,7 @@ def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
         return _apply_outfit_gemini(image_bytes, outfit_type)
 
 
-# ── Graduation Cap Overlay (deterministic, always works) ──
 
-_CAP_IMAGE_PATH = os.path.join(os.path.dirname(__file__), "static", "graduation_cap.png")
 
 def _overlay_graduation_cap(image_bytes: bytes, face_box: tuple = None) -> bytes:
     """
@@ -1105,22 +1301,37 @@ def _overlay_graduation_cap(image_bytes: bytes, face_box: tuple = None) -> bytes
                 face_top = int(img_h * 0.15)
                 print("[cap] Using heuristic face position", flush=True)
 
-        # Size cap: ~1.8x face width (mortarboard extends well beyond head)
-        cap_w = int(face_w * 1.8)
+        # Size cap adaptively based on face-to-image ratio:
+        #   close-up (face > 40% img): smaller cap (0.90x)
+        #   half-body (15-40%): medium cap (1.00x)
+        #   full-body (< 15%): larger cap (1.20x)
+        face_ratio = face_h / img_h
+        if face_ratio > 0.40:
+            cap_mult = 0.90
+        elif face_ratio > 0.15:
+            cap_mult = 1.00
+        else:
+            cap_mult = 1.20
+        cap_w = int(face_w * cap_mult)
+        # Clamp cap to max 45% of image width
+        cap_w = min(cap_w, int(img_w * 0.45))
         cap_h = int(cap_img.height * cap_w / cap_img.width)
         cap_resized = cap_img.resize((cap_w, cap_h), Image.LANCZOS)
+        print(f"[cap] face_ratio={face_ratio:.2f} cap_mult={cap_mult} cap_size={cap_w}x{cap_h}", flush=True)
 
         # Horizontal: blend face center with image center for better alignment.
-        # Face detection box shifts with head angle, but cap should sit on
-        # the skull center which is closer to the image center for portrait photos.
         face_center_x = face_left + face_w // 2
         head_center_x = int(face_center_x * 0.7 + (img_w // 2) * 0.3)
         cap_x = head_center_x - cap_w // 2
 
-        # Vertical: the bottom ~50% of the cap image is the dome that wraps
-        # around the skull. Place cap so dome sits ON the head.
-        # face_top = forehead line from face detector
-        cap_y = face_top - int(cap_h * 0.45)  # dome wraps around top of head
+        # Vertical: position cap so dome sits ON the skull.
+        # Measured from cap PNG: dome bottom rim is at 67% of cap height.
+        # We want that rim to sit at the top of the face bbox (forehead).
+        # On the pre-resize canvas, face_top has room above for the cap.
+        dome_bottom_ratio = 0.67
+        cap_y = face_top - int(cap_h * dome_bottom_ratio)
+        # Nudge down slightly so dome hugs the skull tighter
+        cap_y += int(face_h * 0.15)
 
         # Clamp to image bounds
         cap_x = max(0, min(cap_x, img_w - cap_w))
