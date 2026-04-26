@@ -410,10 +410,11 @@
       margin: 0 0 10px 0; letter-spacing: .03em;
     }
     .conv-gown-grid {
-      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;
+      max-width: 360px;
     }
     @media (max-width: 600px) {
-      .conv-gown-grid { grid-template-columns: repeat(2, 1fr); }
+      .conv-gown-grid { max-width: 100%; }
     }
     .conv-gown-card {
       background: rgba(255,255,255,0.05); border: 2.5px solid rgba(255,255,255,0.1);
