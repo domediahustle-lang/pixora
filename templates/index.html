@@ -2368,7 +2368,7 @@
             <div class="size-card-dim">5 : 7 ratio</div>
             <div class="size-card-countries">Canada Passport</div>
           </div>
-          
+          </div>
 
         <!-- Custom size panel -->
         <div class="custom-size-panel" id="customSizePanel">
@@ -3979,10 +3979,7 @@
         document.querySelectorAll('.outfit-card').forEach(c => c.classList.remove('active'));
         card.classList.add('active');
         const baseOutfit = card.dataset.outfit;
-
-                  if (bgPanel) bgPanel.style.display = 'none';
-          state.outfit = baseOutfit;
-        }
+        state.outfit = baseOutfit;
 
         // Update outfit indicator in preview
         const outfitNote = $('previewOutfitNote');
@@ -4011,10 +4008,6 @@
             previewImg.src = OUTFIT_SAMPLES[baseOutfit];
           }
         }
-      });
-    });
-
-    
       });
     });
 
@@ -4157,25 +4150,6 @@
         overlay.style.display = show ? 'flex' : 'none';
       }
     }
-
-    
-        // Deselect all preset cards
-        document.querySelectorAll('.conv-bg-card').forEach(s => s.classList.remove('active'));
-        console.log('[conv-bg] Custom background:', file.name, file.size, 'bytes');
-      }
-    });
-
-              }
-          // Auto-select 12x16 paper
-          const paper12 = $('paper12x16');
-          if (paper12) {
-            document.querySelectorAll('.paper-btn').forEach(b => b.classList.remove('active'));
-            paper12.classList.add('active');
-            state.paperSize = '12x16';
-          }          setCopies(6);
-        }
-      });
-    });
 
     /* ── STEP 5: Download ── */
     // Copies
