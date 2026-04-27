@@ -1,0 +1,308 @@
+{
+  "name": "PhotoPro - Process Passport Photo (with Outfit)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "photopro-process",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "photopro-process"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, job_id: $json.body.job_id }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-ok",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"id": "1", "name": "job_id", "value": "={{ $('Webhook Trigger').item.json.body.job_id }}", "type": "string"},
+            {"id": "2", "name": "image_url", "value": "={{ $('Webhook Trigger').item.json.body.image_url }}", "type": "string"},
+            {"id": "3", "name": "callback_url", "value": "={{ $('Webhook Trigger').item.json.body.callback_url }}", "type": "string"},
+            {"id": "4", "name": "callback_secret", "value": "={{ $('Webhook Trigger').item.json.body.callback_secret }}", "type": "string"},
+            {"id": "5", "name": "remove_bg_api_key", "value": "={{ $('Webhook Trigger').item.json.body.remove_bg_api_key }}", "type": "string"},
+            {"id": "6", "name": "action", "value": "={{ $('Webhook Trigger').item.json.body.action || 'bg_remove' }}", "type": "string"},
+            {"id": "7", "name": "prompt", "value": "={{ $('Webhook Trigger').item.json.body.prompt || '' }}", "type": "string"},
+            {"id": "8", "name": "gemini_api_key", "value": "={{ $('Webhook Trigger').item.json.body.gemini_api_key || '' }}", "type": "string"},
+            {"id": "9", "name": "outfit_type", "value": "={{ $('Webhook Trigger').item.json.body.outfit_type || '' }}", "type": "string"},
+            {"id": "10", "name": "cloudinary_cloud_name", "value": "={{ $('Webhook Trigger').item.json.body.cloudinary_cloud_name || '' }}", "type": "string"},
+            {"id": "11", "name": "gown_reference_url", "value": "={{ $('Webhook Trigger').item.json.body.gown_reference_url || '' }}", "type": "string"}
+          ]
+        },
+        "options": {}
+      },
+      "id": "parse-input",
+      "name": "Parse Input",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Route based on action field\nconst action = $input.first().json.action || 'bg_remove';\n\nif (action === 'outfit') {\n  // Pass data to outfit branch\n  return [{ json: { ...($input.first().json), route: 'outfit' } }];\n} else {\n  // Pass data to bg_remove branch\n  return [{ json: { ...($input.first().json), route: 'bg_remove' } }];\n}"
+      },
+      "id": "route-action",
+      "name": "Route by Action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.route }}",
+              "value2": "outfit"
+            }
+          ]
+        }
+      },
+      "id": "if-outfit",
+      "name": "Is Outfit?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1080, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.remove.bg/v1.0/removebg",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $json.remove_bg_api_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "image_url", "value": "={{ $json.image_url }}" },
+            { "name": "size", "value": "auto" },
+            { "name": "format", "value": "png" },
+            { "name": "type", "value": "person" }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": { "responseFormat": "file" }
+          }
+        }
+      },
+      "id": "remove-bg",
+      "name": "Remove Background",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, 460]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cloudinary.com/v1_1/dcajb02df/image/upload",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "parameterType": "formBinaryData", "name": "file", "inputDataFieldName": "data" },
+            { "name": "upload_preset", "value": "photopro_unsigned" },
+            { "name": "folder", "value": "photopro-results" },
+            { "name": "public_id", "value": "={{ 'job_' + $('Parse Input').item.json.job_id }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cloudinary-upload-bg",
+      "name": "Upload BG Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1540, 460]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Parse Input').item.json.callback_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"status\": \"done\",\n  \"result_url\": \"{{ $json.secure_url || $json.url }}\",\n  \"callback_secret\": \"{{ $('Parse Input').item.json.callback_secret }}\"\n}",
+        "options": {}
+      },
+      "id": "callback-bg",
+      "name": "Callback BG Done",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, 460]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.image_url }}",
+        "options": {
+          "response": {
+            "response": { "responseFormat": "file" }
+          }
+        }
+      },
+      "id": "download-image",
+      "name": "Download User Photo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, 160]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Download user photo + gown reference, build Gemini multi-image request\nconst userBuffer = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst userBase64 = userBuffer.toString('base64');\nconst userMime = $input.first().binary.data.mimeType || 'image/jpeg';\n\nconst prompt = $('Parse Input').item.json.prompt;\nconst geminiKey = $('Parse Input').item.json.gemini_api_key;\nconst jobId = $('Parse Input').item.json.job_id;\nconst gownRefUrl = $('Parse Input').item.json.gown_reference_url || '';\n\n// Build parts array\nconst parts = [];\n\n// Add user photo as Image 1\nparts.push({\n  inlineData: { mimeType: userMime, data: userBase64 }\n});\nparts.push({ text: 'Image 1 above is the person whose face must be preserved exactly.' });\n\n// Try to download and add gown reference as Image 2\nif (gownRefUrl) {\n  try {\n    const refResponse = await this.helpers.httpRequest({\n      method: 'GET',\n      url: gownRefUrl,\n      encoding: 'arraybuffer',\n      returnFullResponse: true,\n    });\n    const refBuffer = Buffer.from(refResponse.body);\n    const refBase64 = refBuffer.toString('base64');\n    const refMime = refResponse.headers['content-type'] || 'image/png';\n    parts.push({\n      inlineData: { mimeType: refMime, data: refBase64 }\n    });\n    parts.push({ text: 'Image 2 above is the EXACT reference outfit. The person in Image 1 must wear THIS EXACT outfit with the same colors, cap, gown, stole, and style. Copy the outfit pixel-perfectly.' });\n  } catch (e) {\n    // If reference download fails, just use text prompt\n    parts.push({ text: 'Reference gown image could not be loaded.' });\n  }\n}\n\n// Add the detailed prompt\nparts.push({ text: prompt });\n\nconst geminiPayload = {\n  contents: [{ parts: parts }],\n  generationConfig: {\n    responseModalities: ['TEXT', 'IMAGE']\n  }\n};\n\nreturn [{\n  json: {\n    gemini_payload: JSON.stringify(geminiPayload),\n    gemini_api_key: geminiKey,\n    job_id: jobId\n  }\n}];"
+      },
+      "id": "prepare-gemini",
+      "name": "Prepare Gemini Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1540, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key={{ $json.gemini_api_key }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.gemini_payload }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "call-gemini",
+      "name": "Call Gemini API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, 160]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract the generated image from Gemini response\nconst response = $input.first().json;\n\nlet imageData = null;\nlet mimeType = 'image/png';\n\nif (response.candidates && response.candidates.length > 0) {\n  const parts = response.candidates[0].content.parts;\n  for (const part of parts) {\n    if (part.inlineData && part.inlineData.data) {\n      imageData = part.inlineData.data;\n      mimeType = part.inlineData.mimeType || 'image/png';\n      break;\n    }\n  }\n}\n\nif (!imageData) {\n  throw new Error('Gemini did not return an image');\n}\n\nconst buffer = Buffer.from(imageData, 'base64');\nconst jobId = $('Parse Input').item.json.job_id;\n\nreturn [{\n  json: { job_id: jobId, mime_type: mimeType },\n  binary: {\n    data: {\n      data: buffer.toString('base64'),\n      mimeType: mimeType,\n      fileName: 'outfit_' + jobId + '.png'\n    }\n  }\n}];"
+      },
+      "id": "extract-gemini-image",
+      "name": "Extract Gemini Image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1980, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cloudinary.com/v1_1/dcajb02df/image/upload",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "parameterType": "formBinaryData", "name": "file", "inputDataFieldName": "data" },
+            { "name": "upload_preset", "value": "photopro_unsigned" },
+            { "name": "folder", "value": "photopro-outfits" },
+            { "name": "public_id", "value": "={{ 'outfit_' + $('Parse Input').item.json.job_id }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cloudinary-upload-outfit",
+      "name": "Upload Outfit Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2200, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Parse Input').item.json.callback_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"status\": \"done\",\n  \"result_url\": \"{{ $json.secure_url || $json.url }}\",\n  \"callback_secret\": \"{{ $('Parse Input').item.json.callback_secret }}\"\n}",
+        "options": {}
+      },
+      "id": "callback-outfit",
+      "name": "Callback Outfit Done",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2420, 160]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{"node": "Respond OK", "type": "main", "index": 0}]]
+    },
+    "Respond OK": {
+      "main": [[{"node": "Parse Input", "type": "main", "index": 0}]]
+    },
+    "Parse Input": {
+      "main": [[{"node": "Route by Action", "type": "main", "index": 0}]]
+    },
+    "Route by Action": {
+      "main": [[{"node": "Is Outfit?", "type": "main", "index": 0}]]
+    },
+    "Is Outfit?": {
+      "main": [
+        [{"node": "Download User Photo", "type": "main", "index": 0}],
+        [{"node": "Remove Background", "type": "main", "index": 0}]
+      ]
+    },
+    "Remove Background": {
+      "main": [[{"node": "Upload BG Result", "type": "main", "index": 0}]]
+    },
+    "Upload BG Result": {
+      "main": [[{"node": "Callback BG Done", "type": "main", "index": 0}]]
+    },
+    "Download User Photo": {
+      "main": [[{"node": "Prepare Gemini Request", "type": "main", "index": 0}]]
+    },
+    "Prepare Gemini Request": {
+      "main": [[{"node": "Call Gemini API", "type": "main", "index": 0}]]
+    },
+    "Call Gemini API": {
+      "main": [[{"node": "Extract Gemini Image", "type": "main", "index": 0}]]
+    },
+    "Extract Gemini Image": {
+      "main": [[{"node": "Upload Outfit Result", "type": "main", "index": 0}]]
+    },
+    "Upload Outfit Result": {
+      "main": [[{"node": "Callback Outfit Done", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

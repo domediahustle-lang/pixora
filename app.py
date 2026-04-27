@@ -51,7 +51,7 @@ def no_store_html_index(response):
 REMOVE_BG_API_KEY = os.getenv("REMOVE_BG_API_KEY")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
 
-# ── n8n integration config ──
+# ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ n8n integration config ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
 N8N_ENABLED = os.getenv("N8N_ENABLED", "false").lower() in ("1", "true", "yes")
 N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "")
 N8N_CALLBACK_SECRET = os.getenv("N8N_CALLBACK_SECRET", "")
@@ -111,6 +111,9 @@ def require_login_and_touch_account():
         return
     # n8n callback endpoint uses secret header auth, not session
     if path.startswith("/api/job/") and path.endswith("/complete"):
+        return
+    # n8n outfit callback also uses secret header auth
+    if path.startswith("/api/outfit/") and path.endswith("/complete"):
         return
     aid = session.get("account_id")
     if not aid:
@@ -426,7 +429,7 @@ def _auto_face_lighting(img: Image.Image, face_box: dict | None = None) -> Image
     """
     w, h = img.size
 
-    # ── 1. Extract face region for analysis ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 1. Extract face region for analysis ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     if face_box and face_box.get("width", 0) > 0:
         fx = int(face_box.get("left", 0))
         fy = int(face_box.get("top", 0))
@@ -442,12 +445,12 @@ def _auto_face_lighting(img: Image.Image, face_box: dict | None = None) -> Image
 
     face_crop = img.crop(crop_box)
 
-    # ── 2. Measure luminance of face region ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 2. Measure luminance of face region ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     gray = face_crop.convert("L")
     stat = ImageStat.Stat(gray)
     L_mean = stat.mean[0]
 
-    # ── 3. Decide correction level ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 3. Decide correction level ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     if L_mean >= 130:
         print(f"[lighting] Face L={L_mean:.0f}  -- well-lit, skipping", flush=True)
         return img
@@ -460,17 +463,17 @@ def _auto_face_lighting(img: Image.Image, face_box: dict | None = None) -> Image
 
     print(f"[lighting] Face L={L_mean:.0f}  -- correcting (gamma={gamma:.2f})", flush=True)
 
-    # ── 4. Gamma correction LUT (exponent < 1 lifts shadows) ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 4. Gamma correction LUT (exponent < 1 lifts shadows) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     lut = [min(255, int((i / 255.0) ** gamma * 255)) for i in range(256)]
     corrected = img.convert("RGB")
     channels = corrected.split()
     corrected = Image.merge("RGB", [ch.point(lut) for ch in channels])
 
-    # ── 5. Subtle brightness + contrast ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 5. Subtle brightness + contrast ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     corrected = ImageEnhance.Brightness(corrected).enhance(brightness_factor)
     corrected = ImageEnhance.Contrast(corrected).enhance(contrast_factor)
 
-    # ── 6. Safety clamp  -- prevent over-brightening ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 6. Safety clamp  -- prevent over-brightening ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     check_face = corrected.crop(crop_box).convert("L")
     new_mean = ImageStat.Stat(check_face).mean[0]
     if new_mean > 200:
@@ -717,7 +720,7 @@ def _center_subject_in_passport_frame(
     if alpha.size != subject_rgb.size:
         alpha = alpha.resize(subject_rgb.size, Image.LANCZOS)
 
-    # ── 1. SUBJECT BOUNDING BOX ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 1. SUBJECT BOUNDING BOX ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     bbox = alpha.getbbox()
     if bbox is None:
         bbox = (0, 0, subject_rgb.width, subject_rgb.height)
@@ -726,7 +729,7 @@ def _center_subject_in_passport_frame(
     bh = max(1, y1 - y0)
     body_cx = (x0 + x1) / 2.0
 
-    # ── 2. ANATOMY EXTRACTION ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 2. ANATOMY EXTRACTION ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     crown_y = y0
     chin_y  = y0 + bh * 0.40
     eye_y   = y0 + bh * 0.22
@@ -754,9 +757,9 @@ def _center_subject_in_passport_frame(
             chin_y = ch.get("y", f_top + f_h)
 
             # Head height estimation with tight margins (US passport reference)
-            # bbox top ≈ forehead, add 15% for crown/hair
+            # bbox top ÃƒÂ¢Ã¢â‚¬Â°Ã‹â€  forehead, add 15% for crown/hair
             crown_y = f_top - f_h * 0.15
-            # bbox bottom ≈ jawline, add 5% for chin
+            # bbox bottom ÃƒÂ¢Ã¢â‚¬Â°Ã‹â€  jawline, add 5% for chin
             chin_y_adj = (f_top + f_h) + f_h * 0.05
             # Use adjusted chin if landmark chin is not available
             if not ch:
@@ -764,7 +767,7 @@ def _center_subject_in_passport_frame(
 
     head_h = max(1, chin_y - crown_y)
 
-    # ── 3. EYE-BASED HEAD ESTIMATION (fallback refinement) ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 3. EYE-BASED HEAD ESTIMATION (fallback refinement) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     # If we have eye position, refine using anatomical proportions
     eye_to_chin_h = max(1, chin_y - eye_y)
     # Use bbox-based head_h if face_data provided anatomical margins
@@ -773,7 +776,7 @@ def _center_subject_in_passport_frame(
         head_h = eye_to_chin_h / 0.42  # eyes ~42% down from crown
         crown_y = chin_y - head_h
 
-    # ── 4. FRAMING PARAMETERS (template-aware) ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 4. FRAMING PARAMETERS (template-aware) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     if template == "convocation":
         # Convocation: half-body portrait showing cap, gown, and hands
         # Head ~25% of frame so gown and diploma are visible
@@ -785,7 +788,7 @@ def _center_subject_in_passport_frame(
         MAX_EYE_TOP       = 0.28
     else:
         # Passport/ID: US Passport ICAO 9303 tight crop
-        # Head: 25–35mm = 50–69% of frame height
+        # Head: 25ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“35mm = 50ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“69% of frame height
         TARGET_HEAD_RATIO = 0.68
         MIN_HEAD_RATIO    = 0.50
         MAX_HEAD_RATIO    = 0.69
@@ -793,17 +796,17 @@ def _center_subject_in_passport_frame(
         MIN_EYE_TOP       = 0.314
         MAX_EYE_TOP       = 0.451
 
-    # ── 5. SCALE-FIRST: Calculate crop to achieve target head ratio ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 5. SCALE-FIRST: Calculate crop to achieve target head ratio ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     crop_h = head_h / TARGET_HEAD_RATIO
     crop_top = eye_y - TARGET_EYE_TOP * crop_h
 
-    # ── 6. STRICT BOUNDS VALIDATION ──
-    # 6a. Crown margin (≥ 3%)
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 6. STRICT BOUNDS VALIDATION ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
+    # 6a. Crown margin (ÃƒÂ¢Ã¢â‚¬Â°Ã‚Â¥ 3%)
     crown_from_top = (crown_y - crop_top) / crop_h
     if crown_from_top < 0.03:
         crop_top = crown_y - 0.03 * crop_h
 
-    # 6b. Chin in frame (≤ 88%)
+    # 6b. Chin in frame (ÃƒÂ¢Ã¢â‚¬Â°Ã‚Â¤ 88%)
     chin_from_top = (chin_y - crop_top) / crop_h
     if chin_from_top > 0.88:
         needed = (chin_y - crop_top) / 0.85
@@ -827,7 +830,7 @@ def _center_subject_in_passport_frame(
         crop_h = head_h / MIN_HEAD_RATIO
         crop_top = eye_y - TARGET_EYE_TOP * crop_h
 
-    # ── 7. SCALE & COMPOSITE ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 7. SCALE & COMPOSITE ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     scale = frame_h / crop_h
     new_w = max(1, int(subject_rgb.width * scale))
     new_h = max(1, int(subject_rgb.height * scale))
@@ -865,7 +868,7 @@ def _center_subject_in_passport_frame(
 
 
 
-# ── AI OUTFIT GENERATION (Cloudinary gen_replace + Gemini fallback) ──
+# ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ AI OUTFIT GENERATION (Cloudinary gen_replace + Gemini fallback) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_IMAGE_MODELS = [
@@ -889,8 +892,8 @@ OUTFIT_GEMINI_PROMPTS = {
     "blazer": "Replace the clothing visible on this person with a professional dark navy blazer jacket over a white dress shirt with a clean collar. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area below the chin.",
     "suit": "Replace the clothing visible on this person with a professional dark formal business suit jacket with a white dress shirt and a dark silk tie, with a symmetrical collar. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area.",
     "convocation": "Transform this person into a university graduation convocation photo. Place a square mortarboard graduation cap ON TOP of the person's head with a yellow tassel hanging from it. Replace all clothing with a dark navy/black academic graduation gown. Add a colored V-shaped stole/sash draped over the shoulders. Show the person holding a certificate/diploma in both hands in front of them. CRITICAL: Do NOT change the person's face, eyes, nose, mouth, skin tone, or facial features in any way. The face must remain 100% identical to the original.",
-    "convocation_tu": "Transform this person into a Tribhuvan University graduation convocation photo. Place a square mortarboard graduation cap ON TOP of the person's head with a yellow tassel hanging from it. Replace all clothing with a dark navy academic graduation gown over a white shirt with a striped tie. Add a golden/yellow and blue colored V-shaped academic stole/sash draped over the shoulders. Show the person holding a certificate/diploma in both hands. CRITICAL: Do NOT change the person's face, eyes, nose, mouth, skin tone, or facial features in any way. The face must remain 100% identical to the original.",
-    "convocation_pu": "Transform this person into a Pokhara University graduation convocation photo. Place a square mortarboard graduation cap ON TOP of the person's head with a yellow tassel hanging from it. Replace all clothing with a dark navy academic graduation gown over a white shirt. Add a pink and golden/yellow colored V-shaped academic stole/sash draped over the shoulders. Show the person holding a certificate/diploma in both hands. CRITICAL: Do NOT change the person's face, eyes, nose, mouth, skin tone, or facial features in any way. The face must remain 100% identical to the original.",
+    "convocation_tu": "IMPORTANT: You must follow these instructions EXACTLY with NO creative interpretation. Transform ONLY the clothing of this person into a Tribhuvan University (TU) graduation outfit. The output MUST contain ALL of these elements: 1) A DARK NAVY BLUE square mortarboard graduation cap placed ON TOP of the head with a GOLD/YELLOW tassel hanging from the left side. 2) A DARK NAVY BLUE full-length academic graduation gown covering the entire body from shoulders down. The gown must be DARK NAVY BLUE (not black, not white, not grey). 3) Underneath the gown, a WHITE dress shirt with a STRIPED TIE visible at the collar. 4) A V-shaped academic stole/sash draped symmetrically over both shoulders. The stole has THREE chevron stripes: GOLD/YELLOW outer stripe, DARK NAVY BLUE middle stripe, and GOLD/YELLOW inner stripe. 5) The person holding a rolled diploma/certificate tied with a ribbon in both hands in front of them. ABSOLUTE REQUIREMENTS: The face, eyes, nose, mouth, hair, skin tone, and facial expression must remain 100% IDENTICAL to the original photo. Do NOT alter any facial features. The background should be a neutral dark grey studio backdrop. Generate the EXACT same outfit every time with NO variation in colors or style.",
+    "convocation_pu": "IMPORTANT: You must follow these instructions EXACTLY with NO creative interpretation. Transform ONLY the clothing of this person into a Pokhara University (PU) graduation outfit. The output MUST contain ALL of these elements: 1) A BLACK square mortarboard graduation cap placed ON TOP of the head with a GOLD/YELLOW tassel hanging from the left side. 2) A DARK BLACK full-length academic graduation gown covering the entire body from shoulders down. The gown must be BLACK (not navy, not white, not grey). 3) Underneath the gown, a WHITE dress shirt visible at the collar. 4) A V-shaped academic stole/sash draped symmetrically over both shoulders. The stole has stripes in MAROON/CRIMSON RED and GOLD/YELLOW colors. 5) The person holding a rolled diploma/certificate tied with a ribbon in both hands in front of them. ABSOLUTE REQUIREMENTS: The face, eyes, nose, mouth, hair, skin tone, and facial expression must remain 100% IDENTICAL to the original photo. Do NOT alter any facial features. The background should be a neutral dark grey studio backdrop. Generate the EXACT same outfit every time with NO variation in colors or style.",
 }
 
 
@@ -998,14 +1001,14 @@ def _apply_outfit_gemini(image_bytes: bytes, outfit_type: str) -> bytes:
     return image_bytes
 
 
-# ── Template-based Convocation Gown Compositing ──
+# ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ Template-based Convocation Gown Compositing ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
 # Deterministic: user's head is pasted onto pre-made gown body templates.
-# No AI variation — pixel-perfect, consistent results every time.
+# No AI variation ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â pixel-perfect, consistent results every time.
 
 _STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 _CAP_IMAGE_PATH = os.path.join(_STATIC_DIR, "graduation_cap.png")
 
-# Gown body templates: RGBA PNGs (1024×1024) with transparent background.
+# Gown body templates: RGBA PNGs (1024ÃƒÆ’Ã¢â‚¬â€1024) with transparent background.
 # Each shows a headless body in a graduation gown from neck/collar down.
 GOWN_TEMPLATES = {
     "convocation":       os.path.join(_STATIC_DIR, "gown_gold.png"),
@@ -1021,7 +1024,7 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
 
     Pipeline:
     1. Remove background from user photo
-    2. Detect face with OpenCV → find chin position
+    2. Detect face with OpenCV ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ find chin position
     3. Load gown template for the selected style
     4. Scale user's head to match gown's neck opening
     5. Paste head on top of gown body with gradient blending
@@ -1044,9 +1047,9 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
         return image_bytes
 
     gown_w, gown_h = gown.size
-    print(f"[gown] Template: {outfit_type} ({gown_w}×{gown_h})", flush=True)
+    print(f"[gown] Template: {outfit_type} ({gown_w}ÃƒÆ’Ã¢â‚¬â€{gown_h})", flush=True)
 
-    # ── 1. Remove background from user photo ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 1. Remove background from user photo ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     bg_bytes = _remove_background_api(image_bytes)
     if bg_bytes:
         user_rgba = Image.open(BytesIO(bg_bytes)).convert("RGBA")
@@ -1059,7 +1062,7 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
     user_rgb = user_rgba.convert("RGB")
     user_alpha = user_rgba.split()[3]
 
-    # ── 2. Detect face with OpenCV ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 2. Detect face with OpenCV ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     face_box = None
     if _HAS_CV2 and _HAS_NUMPY:
         try:
@@ -1090,17 +1093,17 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
     face_x, face_y, face_w, face_h = face_box
     uw, uh = user_rgb.size
 
-    # ── 3. Calculate head extraction region ──
-    # Cut at the jawline — NO neck exposed.
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 3. Calculate head extraction region ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
+    # Cut at the jawline ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â NO neck exposed.
     # The gown's V-neck collar sits high enough to fully cover the transition.
     chin_y = face_y + face_h  # Exactly at jawline (face bbox bottom)
-    # Minimal extension — just enough for anti-aliasing feather
+    # Minimal extension ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â just enough for anti-aliasing feather
     cut_y = min(chin_y + int(face_h * 0.02), uh)
 
     # Head center X
     head_cx = face_x + face_w // 2
 
-    # ── 4. Scale head to match gown template ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 4. Scale head to match gown template ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     # The user's face width should be ~28-32% of gown width for natural proportions.
     # (Average head width vs shoulder width ratio in graduation photos)
     target_face_w = int(gown_w * 0.30)
@@ -1122,7 +1125,7 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
 
     print(f"[gown] head_scale={head_scale:.2f} scaled_face={scaled_face_w}x{scaled_face_h} cut_y={scaled_cut_y}", flush=True)
 
-    # ── 5. Find gown's neck merge point ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 5. Find gown's neck merge point ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     # Scan gown alpha to find where the body starts (first substantial row).
     # Skip the top 5% of the image to avoid stray alpha pixels.
     gown_alpha = gown.split()[3]
@@ -1136,7 +1139,7 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
             break
     print(f"[gown] Gown neck starts at y={gown_neck_y} (of {gown_h})", flush=True)
 
-    # ── 6. Composite head onto gown ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 6. Composite head onto gown ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     # The output canvas needs to be tall enough for head + gown body.
     head_above_gown = scaled_cut_y
     extra_top = max(0, head_above_gown - gown_neck_y)
@@ -1154,7 +1157,7 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
     head_paste_y = extra_top + gown_neck_y - scaled_cut_y + overlap
     head_paste_x = (out_w // 2) - scaled_head_cx
 
-    # Crop the user image to JUST the head — tight crop eliminates shoulder/shirt ghosts.
+    # Crop the user image to JUST the head ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â tight crop eliminates shoulder/shirt ghosts.
     # 1.5x face width captures head + ears while excluding the shirt collar area.
     head_crop_w = int(scaled_face_w * 1.5)
     head_crop_left = max(0, scaled_head_cx - head_crop_w // 2)
@@ -1164,10 +1167,10 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
     # Adjust paste X to account for the narrower crop
     head_paste_x = (out_w // 2) - (scaled_head_cx - head_crop_left)
 
-    # ── Build refined head mask ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ Build refined head mask ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     # Combines BG-removal alpha with:
-    #   (a) Progressive side fade below jawline — eliminates shirt collar ghosts
-    #   (b) Bottom feather — smooth anti-aliased transition into gown collar
+    #   (a) Progressive side fade below jawline ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â eliminates shirt collar ghosts
+    #   (b) Bottom feather ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â smooth anti-aliased transition into gown collar
     #   (c) Skin-to-collar color blending at the jaw boundary
     import numpy as np
     hr_w, hr_h = head_region.size
@@ -1219,14 +1222,14 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
     blended_rgb = Image.fromarray(head_rgb_arr.clip(0, 255).astype(np.uint8), mode="RGB")
     head_region = Image.merge("RGBA", (*blended_rgb.split(), head_region.split()[3]))
 
-    # Paste head onto output — gown collar covers the chin-to-neck transition
+    # Paste head onto output ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â gown collar covers the chin-to-neck transition
     output.paste(head_region, (head_paste_x, head_paste_y), head_mask)
 
     print(f"[gown] Head pasted at ({head_paste_x}, {head_paste_y}), crop_w={head_crop_w} out={out_w}x{out_h}", flush=True)
 
-    # ── 7. Overlay graduation cap BEFORE final resize ──
-    # The pre-resize canvas (out_w × out_h) has more headroom above the face
-    # than the final 1024×1024, so the cap fits naturally.
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 7. Overlay graduation cap BEFORE final resize ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
+    # The pre-resize canvas (out_w ÃƒÆ’Ã¢â‚¬â€ out_h) has more headroom above the face
+    # than the final 1024ÃƒÆ’Ã¢â‚¬â€1024, so the cap fits naturally.
     # NOTE: face_x within cropped region = scaled_face_x - head_crop_left
     cap_face_box = (
         head_paste_x + (scaled_face_x - head_crop_left),
@@ -1249,7 +1252,7 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
     if output.size[1] != gown_h or output.size[0] != gown_w:
         output = output.resize((gown_w, gown_h), Image.LANCZOS)
 
-    # ── 8. Final output ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 8. Final output ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     buf = BytesIO()
     output.convert("RGB").save(buf, format="PNG")
     buf.seek(0)
@@ -1360,7 +1363,7 @@ def _overlay_graduation_cap(image_bytes: bytes, face_box: tuple = None) -> bytes
         # Cap PNG analysis: dome bottom rim is at 67% of cap height.
         # Reference photos show the dome bottom should be at mid-forehead
         # (roughly 40-50% into the face bbox from top).
-        # face_top in OpenCV ≈ forehead/eyebrow line.
+        # face_top in OpenCV ÃƒÂ¢Ã¢â‚¬Â°Ã‹â€  forehead/eyebrow line.
         dome_bottom_ratio = 0.67
         cap_y = face_top - int(cap_h * dome_bottom_ratio)
         # Push dome down so rim sits at forehead level (above eyebrows).
@@ -1393,7 +1396,7 @@ def _overlay_graduation_cap(image_bytes: bytes, face_box: tuple = None) -> bytes
         result = img.convert("RGB")
         result.save(buf, format="PNG")
         buf.seek(0)
-        print(f"[cap] Cap overlaid at ({cap_x}, {cap_y}), size {cap_w}×{cap_h}", flush=True)
+        print(f"[cap] Cap overlaid at ({cap_x}, {cap_y}), size {cap_w}ÃƒÆ’Ã¢â‚¬â€{cap_h}", flush=True)
         return buf.getvalue()
 
     except Exception as e:
@@ -1449,10 +1452,10 @@ def _smart_precrop(img_bytes: bytes, face_box: dict, input_type: str) -> bytes:
     crown_y = max(0, f_top - f_h * 0.35)  # above head with margin
     chin_y = f_top + f_h
 
-    # Target bottom: chin + 1.5× face height for chest
+    # Target bottom: chin + 1.5ÃƒÆ’Ã¢â‚¬â€ face height for chest
     target_bottom = min(iH, chin_y + f_h * 1.6)
 
-    # Target width: ~2.5× face width centered on face, for shoulders
+    # Target width: ~2.5ÃƒÆ’Ã¢â‚¬â€ face width centered on face, for shoulders
     target_w = f_w * 2.8
     target_left = max(0, face_cx - target_w / 2)
     target_right = min(iW, face_cx + target_w / 2)
@@ -1477,7 +1480,7 @@ def _smart_precrop(img_bytes: bytes, face_box: dict, input_type: str) -> bytes:
     buf = BytesIO()
     cropped.save(buf, format="PNG")
     buf.seek(0)
-    print(f"Pre-crop: {input_type} {iW}×{iH} -> {cropped.width}×{cropped.height}")
+    print(f"Pre-crop: {input_type} {iW}ÃƒÆ’Ã¢â‚¬â€{iH} -> {cropped.width}ÃƒÆ’Ã¢â‚¬â€{cropped.height}")
     return buf.getvalue()
 
 
@@ -1497,7 +1500,7 @@ def process_single_image(
     _template = template  # stored for use in framing call
     _conv_bg = conv_bg
     _conv_bg_image = conv_bg_image
-    # ── Pre-check: reject strongly side-facing before spending API credits ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ Pre-check: reject strongly side-facing before spending API credits ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     if _HAS_CV2 and _HAS_NUMPY:
         try:
             pre_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
@@ -1511,15 +1514,15 @@ def process_single_image(
         except Exception:
             pass  # non-fatal; continue to API pipeline
 
-    # ── Apply AI outfit if selected (before bg removal for best blending) ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ Apply AI outfit if selected (before bg removal for best blending) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     if outfit and outfit != "none":
         input_image_bytes = _apply_outfit(input_image_bytes, outfit)
 
-    # ═══════════════════════════════════════════════════════════════════
+    # ÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚Â
     # PRE-CROPPED FAST PATH: Frontend already framed the image.
     # Only do bg removal (preserving canvas), then composite onto bg color.
     # Skip Cloudinary gen_restore/rotation/upscale  -- they can shift the subject.
-    # ═══════════════════════════════════════════════════════════════════
+    # ÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚Â
     if pre_cropped:
         # Load the image (it might have an outfit applied already)
         orig_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
@@ -1570,14 +1573,14 @@ def process_single_image(
         print(f"[pre_cropped] DONE - output={frame_w}x{frame_h}")
         return frame
 
-    # ═══════════════════════════════════════════════════════════════════
+    # ÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚Â
     # NON-CROPPED PATH: Full pipeline with Cloudinary enhancement + ICAO framing
-    # ═══════════════════════════════════════════════════════════════════
+    # ÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚Â
 
     # Template-composited convocation: skip all the heavy processing.
     # The composite already has the gown, cap, and correct proportions.
     if _is_template_composite and _template == "convocation":
-        print("[non-cropped] Template composite detected — skipping bg removal, going straight to backdrop")
+        print("[non-cropped] Template composite detected ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping bg removal, going straight to backdrop")
         comp_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
         resized_rgb = comp_img.resize((frame_w, frame_h), Image.LANCZOS)
         import numpy as np
@@ -1745,6 +1748,165 @@ def log_job(
 # ---------------------------------------------------------------------------
 
 
+
+# Ã¢â€â‚¬Ã¢â€â‚¬ AI Outfit Generation via n8n (Gemini) Ã¢â€â‚¬Ã¢â€â‚¬
+
+@app.route("/api/outfit/generate", methods=["POST"])
+def api_outfit_generate():
+    """Upload photo + fire n8n webhook to generate AI gown via Gemini.
+
+    Called when user clicks a gown card (TU/PU). The n8n workflow
+    receives the image + prompt, calls Gemini API, uploads the result
+    to Cloudinary, and calls back with the result_url.
+    """
+    aid = session.get("account_id")
+    if not aid:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    if not N8N_ENABLED or not N8N_WEBHOOK_URL:
+        return jsonify({"error": "n8n processing not enabled"}), 503
+
+    file = request.files.get("image")
+    existing_url = request.form.get("image_url", "").strip()
+
+    outfit_type = request.form.get("outfit", "").strip()
+    if not outfit_type or outfit_type not in OUTFIT_GEMINI_PROMPTS:
+        return jsonify({"error": f"Unknown outfit type: {outfit_type}"}), 400
+
+    prompt = OUTFIT_GEMINI_PROMPTS[outfit_type]
+    input_url = existing_url
+    if file:
+        img_bytes = file.read()
+        if len(img_bytes) < 500:
+            return jsonify({"error": "Image too small"}), 400
+        cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME")
+        if not cloud_name or not os.getenv("CLOUDINARY_API_KEY"):
+            return jsonify({"error": "Cloudinary not configured"}), 503
+        try:
+            upload_result = cloudinary.uploader.upload(
+                BytesIO(img_bytes), resource_type="image"
+            )
+            input_url = upload_result.get("secure_url")
+            if not input_url:
+                raise ValueError("Upload failed -- no URL returned")
+        except Exception as e:
+            print(f"[outfit-gen] Cloudinary upload failed: {e}")
+            return jsonify({"error": "Image upload failed"}), 500
+
+    if not input_url:
+        return jsonify({"error": "No image provided"}), 400
+
+    job_id = str(uuid.uuid4())
+    try:
+        with get_db() as db:
+            db.execute(
+                "INSERT INTO n8n_jobs (id, account_id, status, input_url, outfit, template, frame_w, frame_h, copies, paper_size) VALUES (?, ?, 'pending', ?, ?, 'outfit_preview', 600, 750, 1, '4x6')",
+                (job_id, aid, input_url, outfit_type),
+            )
+            db.commit()
+    except Exception as e:
+        print(f"[outfit-gen] DB insert failed: {e}")
+        return jsonify({"error": "Could not create job"}), 500
+
+    scheme = request.headers.get("X-Forwarded-Proto", request.scheme)
+    host = request.headers.get("X-Forwarded-Host", request.host)
+    callback_url = f"{scheme}://{host}/api/outfit/{job_id}/complete"
+
+    # Build the gown reference image URL so Gemini can SEE the exact outfit
+    gown_image_map = {
+        "convocation_tu": "/static/gown_tu.png",
+        "convocation_pu": "/static/gown_pu.png",
+    }
+    gown_ref_path = gown_image_map.get(outfit_type, "")
+    gown_reference_url = f"{scheme}://{host}{gown_ref_path}" if gown_ref_path else ""
+
+    webhook_payload = {
+        "action": "outfit",
+        "job_id": job_id,
+        "image_url": input_url,
+        "outfit_type": outfit_type,
+        "prompt": prompt + " Return the edited image.",
+        "gown_reference_url": gown_reference_url,
+        "callback_url": callback_url,
+        "callback_secret": N8N_CALLBACK_SECRET,
+        "gemini_api_key": GEMINI_API_KEY or "",
+        "cloudinary_cloud_name": os.getenv("CLOUDINARY_CLOUD_NAME", ""),
+        "cloudinary_upload_preset": "photopro_unsigned",
+    }
+
+    try:
+        n8n_resp = requests.post(N8N_WEBHOOK_URL, json=webhook_payload, timeout=8)
+        print(f"[outfit-gen] Webhook fired -> {n8n_resp.status_code}")
+        if n8n_resp.status_code not in (200, 201, 202):
+            with get_db() as db:
+                db.execute("UPDATE n8n_jobs SET status='error', error_message=? WHERE id=?",
+                    (f"n8n webhook returned {n8n_resp.status_code}", job_id))
+                db.commit()
+            return jsonify({"error": "Processing service unavailable"}), 503
+    except requests.exceptions.Timeout:
+        print(f"[outfit-gen] Webhook timed out (8s) -- processing asynchronously")
+    except Exception as e:
+        print(f"[outfit-gen] Webhook failed: {e}")
+        with get_db() as db:
+            db.execute("UPDATE n8n_jobs SET status='error', error_message=? WHERE id=?", (str(e), job_id))
+            db.commit()
+        return jsonify({"error": "Could not reach processing service"}), 503
+
+    try:
+        with get_db() as db:
+            db.execute("UPDATE n8n_jobs SET status='processing' WHERE id=? AND status='pending'", (job_id,))
+            db.commit()
+    except Exception:
+        pass
+
+    print(f"[outfit-gen] Job {job_id} created -- outfit={outfit_type}")
+    return jsonify({"job_id": job_id}), 202
+
+
+@app.route("/api/outfit/<job_id>/status", methods=["GET"])
+def api_outfit_status(job_id):
+    """Poll outfit generation job status."""
+    aid = session.get("account_id")
+    if not aid:
+        return jsonify({"error": "Unauthorized"}), 401
+    try:
+        with get_db() as db:
+            row = db.fetchone(
+                "SELECT status, result_url, error_message FROM n8n_jobs WHERE id=? AND account_id=?",
+                (job_id, aid))
+    except Exception:
+        return jsonify({"error": "Database error"}), 500
+    if not row:
+        return jsonify({"error": "Job not found"}), 404
+    return jsonify({"status": row["status"], "result_url": row["result_url"], "error_message": row["error_message"]})
+
+
+@app.route("/api/outfit/<job_id>/complete", methods=["POST"])
+def api_outfit_complete(job_id):
+    """n8n callback for outfit generation -- sets job to done with result_url."""
+    provided_secret = request.headers.get("X-N8N-Secret", "")
+    body = request.get_json(force=True, silent=True) or {}
+    if not provided_secret:
+        provided_secret = body.get("callback_secret", "")
+    if N8N_CALLBACK_SECRET and provided_secret != N8N_CALLBACK_SECRET:
+        print(f"[outfit-gen] Callback rejected -- bad secret for job {job_id}")
+        return jsonify({"error": "Forbidden"}), 403
+    status = body.get("status", "done")
+    result_url = body.get("result_url", "")
+    error_message = body.get("error_message", "")
+    if status == "done" and not result_url:
+        return jsonify({"error": "result_url required for done status"}), 400
+    try:
+        with get_db() as db:
+            db.execute("UPDATE n8n_jobs SET status=?, result_url=?, error_message=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (status, result_url, error_message, job_id))
+            db.commit()
+    except Exception as e:
+        print(f"[outfit-gen] Callback DB update failed: {e}")
+        return jsonify({"error": "Database error"}), 500
+    print(f"[outfit-gen] Job {job_id} -> {status} (result_url={'yes' if result_url else 'no'})")
+    return jsonify({"ok": True})
+
 @app.route("/api/outfit-prep", methods=["POST"])
 def api_outfit_prep():
     """Upload image to Cloudinary and return the gen_replace transformation URL.
@@ -1888,6 +2050,7 @@ def api_job_create():
 
     # 4. Fire webhook to n8n
     webhook_payload = {
+        "action": "bg_remove",
         "job_id": job_id,
         "image_url": input_url,
         "outfit": outfit,
@@ -2062,7 +2225,7 @@ def api_job_download(job_id):
     bg_b = row["bg_b"] if row["bg_b"] is not None else 255
     bg_rgb = (bg_r, bg_g, bg_b)
 
-    # ── AI OUTFIT SWAP ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ AI OUTFIT SWAP ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     # If user selected an outfit, apply it first.
     try:
         outfit = row["outfit"]
@@ -2089,7 +2252,7 @@ def api_job_download(job_id):
         except Exception as e:
             print(f"[n8n-download] Outfit swap error: {e}")
 
-    # ── ENSURE BACKGROUND REMOVAL ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ ENSURE BACKGROUND REMOVAL ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     # Check if the current raw_img (either from n8n or after outfit) needs background removal.
     # It needs removal if it's not RGBA or if it's RGBA but fully opaque.
     needs_bg_removal = (raw_img.mode != "RGBA") or (not _has_transparency(raw_img))
@@ -2217,13 +2380,13 @@ def process():
     DPI = 300
     # Sheet dimensions based on paper size selection
     if paper_size == "12x16":
-        sheet_w, sheet_h = 3600, 4800   # 12×16 inches at 300 DPI
+        sheet_w, sheet_h = 3600, 4800   # 12ÃƒÆ’Ã¢â‚¬â€16 inches at 300 DPI
         margin_x, margin_y, horizontal_gap = 30, 30, 30
     elif paper_size == "a4":
-        sheet_w, sheet_h = 2480, 3508   # A4: 8.27 × 11.69 inches at 300 DPI
+        sheet_w, sheet_h = 2480, 3508   # A4: 8.27 ÃƒÆ’Ã¢â‚¬â€ 11.69 inches at 300 DPI
         margin_x, margin_y, horizontal_gap = 20, 20, 20
     else:  # 4x6 (default)
-        sheet_w, sheet_h = 1200, 1800   # 4×6 inches at 300 DPI
+        sheet_w, sheet_h = 1200, 1800   # 4ÃƒÆ’Ã¢â‚¬â€6 inches at 300 DPI
         margin_x, margin_y, horizontal_gap = 10, 10, 10
 
     if template == "convocation":
@@ -2267,7 +2430,7 @@ def process():
         return "No image uploaded", 400
 
     pre_cropped = request.form.get("pre_cropped", "0") == "1"
-    print(f"[process] template={template}, size={passport_width}×{passport_height}, pre_cropped={pre_cropped}, outfit={outfit}")
+    print(f"[process] template={template}, size={passport_width}ÃƒÆ’Ã¢â‚¬â€{passport_height}, pre_cropped={pre_cropped}, outfit={outfit}")
 
     total_copies = sum(c for _, c in images_data)
     passport_images = []
@@ -2318,7 +2481,7 @@ def process():
                 )
                 return {"error": f"{e.__class__.__name__}: {err_str}"}, 500
 
-    # ── CONVOCATION: single large portrait per page ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ CONVOCATION: single large portrait per page ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     if template == "convocation":
         pages = []
         page_bg = (25, 22, 20)  # Dark page background
@@ -2358,7 +2521,7 @@ def process():
     paste_w = passport_width + 2 * border
     paste_h = passport_height + 2 * border
 
-    # ── AUTO-SCALE for 4x6 paper ──
+    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ AUTO-SCALE for 4x6 paper ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     # On 4x6, full-size photos (600x750) don't fit 2 columns.
     # Auto-scale to fit a 2-col x 3-row grid (6 photos per page).
     avail_w = sheet_w - 2 * margin_x
@@ -2459,6 +2622,7 @@ def process_photo():
     bg_rgb = _parse_bg_rgb(request.form)
     outfit = request.form.get("outfit", "none")
     fmt = request.form.get("format", "jpg").lower()
+    pre_cropped = request.form.get("pre_cropped", "0") == "1"
 
     # Convocation studio backdrop
     conv_bg = request.form.get("conv_bg", "dark_smoky")
@@ -2477,7 +2641,7 @@ def process_photo():
     try:
         img = process_single_image(
             img_bytes, bg_rgb, passport_width, passport_height,
-            outfit=outfit, template=template,
+            outfit=outfit, pre_cropped=pre_cropped, template=template,
             conv_bg=conv_bg, conv_bg_image=conv_bg_image,
         )
     except Exception as e:
