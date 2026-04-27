@@ -4331,10 +4331,8 @@
           if (prepResp.ok) {
             const prepData = await prepResp.json();
 
-                          $('processingMsg').textContent = 'Outfit applied! Removing background…';
-            }
             // Regular outfit: two-step URL approach
-            else if (prepData.transformed_url) {
+            if (prepData.transformed_url) {
               // Ensure HTTPS — browsers block http:// from https:// pages (mixed content)
               let transformed_url = prepData.transformed_url;
               if (transformed_url && transformed_url.startsWith('http://')) {
