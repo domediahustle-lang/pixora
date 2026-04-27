@@ -495,133 +495,6 @@ def _auto_face_lighting(img: Image.Image, face_box: dict | None = None) -> Image
 # Face alignment removed to support serverless deployment
 
 
-# ---------------------------------------------------------------------------
-# Convocation Studio Backdrop
-# ---------------------------------------------------------------------------
-
-# Preset studio backdrop colour themes  (center_rgb, edge_rgb)
-CONV_BACKDROP_PRESETS = {
-    "dark_smoky":  ((90, 85, 80),   (20, 18, 16)),    # Warm dark gray
-    "dark_blue":   ((50, 65, 100),  (10, 12, 25)),     # Deep navy
-    "dark_maroon": ((95, 40, 45),   (25, 10, 12)),     # Rich burgundy
-    "dark_green":  ((40, 80, 55),   (10, 22, 14)),     # Forest green
-    "classic_gray":((120, 118, 115),(45, 43, 40)),     # Medium gray
-}
-
-
-def _convocation_backdrop(width: int, height: int, style: str = "dark_smoky") -> Image.Image:
-    """Generate a studio-quality dark background with radial gradient and noise texture.
-
-    Returns an RGB Image of (width, height) that mimics a professional studio backdrop.
-    """
-    import random as _rand
-
-    center_rgb, edge_rgb = CONV_BACKDROP_PRESETS.get(
-        style, CONV_BACKDROP_PRESETS["dark_smoky"]
-    )
-
-    # 1. Build radial gradient
-    backdrop = Image.new("RGB", (width, height), edge_rgb)
-    cx, cy = width // 2, int(height * 0.38)  # center glow slightly above middle (behind head)
-    max_dist = ((width * 0.7) ** 2 + (height * 0.7) ** 2) ** 0.5
-
-    pixels = backdrop.load()
-    for y_px in range(height):
-        for x_px in range(width):
-            dx = x_px - cx
-            dy = y_px - cy
-            dist = (dx * dx + dy * dy) ** 0.5
-            t = min(dist / max_dist, 1.0)
-            # Smooth fall-off (ease-in-out)
-            t = t * t * (3.0 - 2.0 * t)
-            r = int(center_rgb[0] + (edge_rgb[0] - center_rgb[0]) * t)
-            g = int(center_rgb[1] + (edge_rgb[1] - center_rgb[1]) * t)
-            b = int(center_rgb[2] + (edge_rgb[2] - center_rgb[2]) * t)
-            pixels[x_px, y_px] = (r, g, b)
-
-    # 2. Add subtle noise texture for that "canvas/smoky" feel
-    _rand.seed(42)  # deterministic noise
-    noise_strength = 12
-    for y_px in range(0, height, 2):
-        for x_px in range(0, width, 2):
-            n = _rand.randint(-noise_strength, noise_strength)
-            pr, pg, pb = pixels[x_px, y_px]
-            pixels[x_px, y_px] = (
-                max(0, min(255, pr + n)),
-                max(0, min(255, pg + n)),
-                max(0, min(255, pb + n)),
-            )
-
-    # 3. Slight Gaussian blur to smooth the noise (if available)
-    try:
-        from PIL import ImageFilter
-        backdrop = backdrop.filter(ImageFilter.GaussianBlur(radius=2))
-    except Exception:
-        pass
-
-    return backdrop
-
-
-def _convocation_composite(
-    subject_rgb: Image.Image,
-    alpha_mask: Image.Image,
-    frame_w: int,
-    frame_h: int,
-    backdrop_style: str = "dark_smoky",
-    custom_bg_bytes: bytes = None,
-    border_width: int = 8,
-) -> Image.Image:
-    """Composite a bg-removed subject onto a studio backdrop with a white border frame.
-
-    Args:
-        subject_rgb: The subject image (RGB, already framed/cropped)
-        alpha_mask:  The transparency mask matching subject_rgb
-        frame_w, frame_h: Target output dimensions (portrait area, excluding border)
-        backdrop_style: One of CONV_BACKDROP_PRESETS keys
-        custom_bg_bytes: If set, use this uploaded image as backdrop instead of preset
-        border_width: Width of the white inner border frame in pixels
-
-    Returns:
-        Final composited RGB Image (frame_w + 2*border, frame_h + 2*border).
-    """
-    # Build or load the backdrop canvas
-    if custom_bg_bytes:
-        try:
-            bg_img = Image.open(BytesIO(custom_bg_bytes)).convert("RGB")
-            # Cover-fit: resize to fill the frame, then center-crop
-            bg_ratio = max(frame_w / bg_img.width, frame_h / bg_img.height)
-            bg_img = bg_img.resize(
-                (int(bg_img.width * bg_ratio), int(bg_img.height * bg_ratio)),
-                Image.LANCZOS,
-            )
-            # Center crop to exact frame size
-            left = (bg_img.width - frame_w) // 2
-            top = (bg_img.height - frame_h) // 2
-            bg_img = bg_img.crop((left, top, left + frame_w, top + frame_h))
-            canvas = bg_img
-        except Exception:
-            canvas = _convocation_backdrop(frame_w, frame_h, backdrop_style)
-    else:
-        canvas = _convocation_backdrop(frame_w, frame_h, backdrop_style)
-
-    # Resize subject + alpha to fit the frame
-    subj_resized = subject_rgb.resize((frame_w, frame_h), Image.LANCZOS)
-    alpha_resized = alpha_mask.resize((frame_w, frame_h), Image.LANCZOS)
-
-    # Composite subject onto backdrop
-    canvas.paste(subj_resized, (0, 0), alpha_resized)
-
-    # Add white border frame
-    if border_width > 0:
-        bordered = Image.new(
-            "RGB",
-            (frame_w + 2 * border_width, frame_h + 2 * border_width),
-            (255, 255, 255),
-        )
-        bordered.paste(canvas, (border_width, border_width))
-        return bordered
-
-    return canvas
 
 
 def _has_transparency(img: Image.Image) -> bool:
@@ -710,7 +583,6 @@ def _center_subject_in_passport_frame(
     bg_rgb: tuple[int, int, int],
     face_data: list | None = None,
     template: str = "passport",
-    return_with_alpha: bool = False,
 ) -> Image.Image:
     """
     ICAO 9303 / US Passport compliant framing engine.
@@ -777,24 +649,14 @@ def _center_subject_in_passport_frame(
         crown_y = chin_y - head_h
 
     # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 4. FRAMING PARAMETERS (template-aware) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    if template == "convocation":
-        # Convocation: half-body portrait showing cap, gown, and hands
-        # Head ~25% of frame so gown and diploma are visible
-        TARGET_HEAD_RATIO = 0.25
-        MIN_HEAD_RATIO    = 0.18
-        MAX_HEAD_RATIO    = 0.35
-        TARGET_EYE_TOP    = 0.20   # eyes at 20% from top (cap above)
-        MIN_EYE_TOP       = 0.12
-        MAX_EYE_TOP       = 0.28
-    else:
-        # Passport/ID: US Passport ICAO 9303 tight crop
+    # Passport/ID: US Passport ICAO 9303 tight crop
         # Head: 25ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“35mm = 50ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“69% of frame height
-        TARGET_HEAD_RATIO = 0.68
-        MIN_HEAD_RATIO    = 0.50
-        MAX_HEAD_RATIO    = 0.69
-        TARGET_EYE_TOP    = 0.35   # eyes at 35% from top
-        MIN_EYE_TOP       = 0.314
-        MAX_EYE_TOP       = 0.451
+    TARGET_HEAD_RATIO = 0.68
+    MIN_HEAD_RATIO    = 0.50
+    MAX_HEAD_RATIO    = 0.69
+    TARGET_EYE_TOP    = 0.35   # eyes at 35% from top
+    MIN_EYE_TOP       = 0.314
+    MAX_EYE_TOP       = 0.451
 
     # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 5. SCALE-FIRST: Calculate crop to achieve target head ratio ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     crop_h = head_h / TARGET_HEAD_RATIO
@@ -849,14 +711,6 @@ def _center_subject_in_passport_frame(
     if paste_x + new_w < frame_w - max_overshoot:
         paste_x = frame_w - max_overshoot - new_w
 
-    # Return RGBA frame (for convocation studio backdrop compositing)
-    if return_with_alpha:
-        frame_rgba = Image.new("RGBA", (frame_w, frame_h), (0, 0, 0, 0))
-        rgba_subject = Image.merge("RGBA", (*resized_rgb.split(), resized_alpha))
-        frame_rgba.paste(rgba_subject, (paste_x, paste_y), resized_alpha)
-        actual_ratio = head_h / crop_h
-        print(f"[framing] headH={head_h:.0f} cropH={crop_h:.0f} ratio={actual_ratio*100:.1f}% eyeTop={((eye_y-crop_top)/crop_h)*100:.1f}%")
-        return frame_rgba
 
     frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
     frame.paste(resized_rgb, (paste_x, paste_y), resized_alpha)
@@ -878,9 +732,6 @@ OUTFIT_CLOUDINARY = {
     "shirt": "from_shirt;to_professional white formal dress shirt with clean collar natural fabric folds",
     "blazer": "from_shirt;to_dark navy blazer jacket over white dress shirt with clean collar",
     "suit": "from_shirt;to_dark formal business suit jacket with white dress shirt and dark silk tie symmetrical collar",
-    "convocation": "from_shirt;to_dark navy academic graduation gown with golden V-shaped stole sash on chest over white shirt with tie",
-    "convocation_tu": "from_shirt;to_dark navy academic graduation gown with golden yellow and blue V-shaped stole sash on chest over white shirt with striped tie holding a certificate",
-    "convocation_pu": "from_shirt;to_dark navy academic graduation gown with pink and golden yellow V-shaped stole sash on chest over white shirt holding a certificate",
 }
 
 # OpenAI prompts — kept concise to avoid hallucination
@@ -888,9 +739,6 @@ OUTFIT_OPENAI_PROMPTS = {
     "shirt": "Replace only the clothing on this person with a professional white formal dress shirt with a clean collar. Keep the face, hair, skin, and background identical.",
     "blazer": "Replace only the clothing on this person with a dark navy blazer over a white dress shirt. Keep the face, hair, skin, and background identical.",
     "suit": "Replace only the clothing on this person with a dark formal business suit with a white shirt and dark tie. Keep the face, hair, skin, and background identical.",
-    "convocation": "Replace this person's clothing with a dark navy graduation gown, a gold and blue V-shaped stole over the shoulders, a white shirt with tie underneath, and a square mortarboard graduation cap with yellow tassel on the head. The person should hold a rolled diploma. Keep the face completely unchanged. Use a dark grey studio backdrop.",
-    "convocation_tu": "Replace this person's clothing with a Tribhuvan University graduation outfit: dark navy blue graduation gown, gold-and-blue V-shaped chevron stole draped over both shoulders, white shirt with striped tie underneath, square navy mortarboard cap with gold tassel on head. Person holds a rolled diploma. Keep the face 100% identical. Dark grey studio background.",
-    "convocation_pu": "Replace this person's clothing with a Pokhara University graduation outfit: black graduation gown, maroon-red and gold V-shaped chevron stole draped over both shoulders, white shirt underneath, black square mortarboard cap with gold tassel on head. Person holds a rolled diploma. Keep the face 100% identical. Dark grey studio background.",
 }
 
 
@@ -1002,277 +850,16 @@ def _apply_outfit_openai(image_bytes: bytes, outfit_type: str) -> bytes:
     return image_bytes
 
 
-# ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ Template-based Convocation Gown Compositing ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-# Deterministic: user's head is pasted onto pre-made gown body templates.
-# No AI variation ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â pixel-perfect, consistent results every time.
-
 _STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
-_CAP_IMAGE_PATH = os.path.join(_STATIC_DIR, "graduation_cap.png")
-
-# Gown body templates: RGBA PNGs (1024ÃƒÆ’Ã¢â‚¬â€1024) with transparent background.
-# Each shows a headless body in a graduation gown from neck/collar down.
-GOWN_TEMPLATES = {
-    "convocation":       os.path.join(_STATIC_DIR, "gown_gold.png"),
-    "convocation_black": os.path.join(_STATIC_DIR, "gown_black.png"),
-    "convocation_gold":  os.path.join(_STATIC_DIR, "gown_gold.png"),
-    "convocation_red":   os.path.join(_STATIC_DIR, "gown_red.png"),
-    "convocation_phd":   os.path.join(_STATIC_DIR, "gown_phd.png"),
-}
-
-
-def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
-    """Composite the user's head onto a pre-made gown body template.
-
-    Pipeline:
-    1. Remove background from user photo
-    2. Detect face with OpenCV ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ find chin position
-    3. Load gown template for the selected style
-    4. Scale user's head to match gown's neck opening
-    5. Paste head on top of gown body with gradient blending
-    6. Overlay graduation cap
-    7. Return composited result as PNG bytes
-
-    Returns image bytes (PNG) with the composited result.
-    """
-    from PIL import ImageFilter
-
-    gown_path = GOWN_TEMPLATES.get(outfit_type)
-    if not gown_path or not os.path.exists(gown_path):
-        print(f"[gown] Template not found for {outfit_type}, using original", flush=True)
-        return image_bytes
-
-    try:
-        gown = Image.open(gown_path).convert("RGBA")
-    except Exception as e:
-        print(f"[gown] Failed to load template: {e}", flush=True)
-        return image_bytes
-
-    gown_w, gown_h = gown.size
-    print(f"[gown] Template: {outfit_type} ({gown_w}ÃƒÆ’Ã¢â‚¬â€{gown_h})", flush=True)
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 1. Remove background from user photo ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    bg_bytes = _remove_background_api(image_bytes)
-    if bg_bytes:
-        user_rgba = Image.open(BytesIO(bg_bytes)).convert("RGBA")
-        print(f"[gown] BG removed: {user_rgba.size}", flush=True)
-    else:
-        # Fallback: use original with white bg as-is
-        print("[gown] BG removal failed, using original image", flush=True)
-        user_rgba = Image.open(BytesIO(image_bytes)).convert("RGBA")
-
-    user_rgb = user_rgba.convert("RGB")
-    user_alpha = user_rgba.split()[3]
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 2. Detect face with OpenCV ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    face_box = None
-    if _HAS_CV2 and _HAS_NUMPY:
-        try:
-            import numpy as np
-            gray = cv2.cvtColor(np.array(user_rgb), cv2.COLOR_RGB2GRAY)
-            face_cascade = cv2.CascadeClassifier(
-                cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-            )
-            faces = face_cascade.detectMultiScale(gray, 1.1, 5, minSize=(50, 50))
-            if len(faces) > 0:
-                fx, fy, fw, fh = max(faces, key=lambda f: f[2] * f[3])
-                face_box = (int(fx), int(fy), int(fw), int(fh))
-                print(f"[gown] Face detected: x={fx} y={fy} w={fw} h={fh}", flush=True)
-        except Exception as e:
-            print(f"[gown] Face detection error: {e}", flush=True)
-
-    if not face_box:
-        # Heuristic fallback: assume face centered in upper portion
-        uw, uh = user_rgb.size
-        face_box = (
-            int(uw * 0.25),   # x
-            int(uh * 0.08),   # y
-            int(uw * 0.50),   # w
-            int(uh * 0.35),   # h
-        )
-        print(f"[gown] Using heuristic face box: {face_box}", flush=True)
-
-    face_x, face_y, face_w, face_h = face_box
-    uw, uh = user_rgb.size
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 3. Calculate head extraction region ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    # Cut at the jawline ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â NO neck exposed.
-    # The gown's V-neck collar sits high enough to fully cover the transition.
-    chin_y = face_y + face_h  # Exactly at jawline (face bbox bottom)
-    # Minimal extension ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â just enough for anti-aliasing feather
-    cut_y = min(chin_y + int(face_h * 0.02), uh)
-
-    # Head center X
-    head_cx = face_x + face_w // 2
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 4. Scale head to match gown template ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    # The user's face width should be ~28-32% of gown width for natural proportions.
-    # (Average head width vs shoulder width ratio in graduation photos)
-    target_face_w = int(gown_w * 0.30)
-    head_scale = target_face_w / max(1, face_w)
-
-    # Scale the entire user image
-    scaled_w = max(1, int(uw * head_scale))
-    scaled_h = max(1, int(uh * head_scale))
-    user_scaled = user_rgba.resize((scaled_w, scaled_h), Image.LANCZOS)
-
-    # Update positions after scaling
-    scaled_cut_y = int(cut_y * head_scale)
-    scaled_head_cx = int(head_cx * head_scale)
-    scaled_face_x = int(face_x * head_scale)
-    scaled_face_y = int(face_y * head_scale)
-    scaled_face_w = int(face_w * head_scale)
-    scaled_face_h = int(face_h * head_scale)
-    scaled_chin_y = int(chin_y * head_scale)
-
-    print(f"[gown] head_scale={head_scale:.2f} scaled_face={scaled_face_w}x{scaled_face_h} cut_y={scaled_cut_y}", flush=True)
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 5. Find gown's neck merge point ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    # Scan gown alpha to find where the body starts (first substantial row).
-    # Skip the top 5% of the image to avoid stray alpha pixels.
-    gown_alpha = gown.split()[3]
-    gown_neck_y = int(gown_h * 0.05)  # Default: 5% from top
-    start_scan = int(gown_h * 0.02)
-    for row_y in range(start_scan, gown_h):
-        row_pixels = list(gown_alpha.crop((0, row_y, gown_w, row_y + 1)).getdata())
-        opaque_count = sum(1 for p in row_pixels if p > 128)
-        if opaque_count > gown_w * 0.30:  # At least 30% of row is opaque
-            gown_neck_y = row_y
-            break
-    print(f"[gown] Gown neck starts at y={gown_neck_y} (of {gown_h})", flush=True)
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 6. Composite head onto gown ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    # The output canvas needs to be tall enough for head + gown body.
-    head_above_gown = scaled_cut_y
-    extra_top = max(0, head_above_gown - gown_neck_y)
-
-    out_h = extra_top + gown_h
-    out_w = gown_w
-    output = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
-
-    # Paste gown template (shifted down by extra_top)
-    output.paste(gown, (0, extra_top), gown)
-
-    # Position head so chin sits just above the gown's collar.
-    # The gown collar will naturally cover the neck transition.
-    overlap = int(scaled_face_h * 0.45)  # Collar covers transition zone without obscuring chin
-    head_paste_y = extra_top + gown_neck_y - scaled_cut_y + overlap
-    head_paste_x = (out_w // 2) - scaled_head_cx
-
-    # Crop the user image to JUST the head ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â tight crop eliminates shoulder/shirt ghosts.
-    # 1.5x face width captures head + ears while excluding the shirt collar area.
-    head_crop_w = int(scaled_face_w * 1.5)
-    head_crop_left = max(0, scaled_head_cx - head_crop_w // 2)
-    head_crop_right = min(scaled_w, head_crop_left + head_crop_w)
-    head_crop_left = max(0, head_crop_right - head_crop_w)  # Re-adjust if right was clamped
-    head_region = user_scaled.crop((head_crop_left, 0, head_crop_right, scaled_cut_y))
-    # Adjust paste X to account for the narrower crop
-    head_paste_x = (out_w // 2) - (scaled_head_cx - head_crop_left)
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ Build refined head mask ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    # Combines BG-removal alpha with:
-    #   (a) Progressive side fade below jawline ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â eliminates shirt collar ghosts
-    #   (b) Bottom feather ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â smooth anti-aliased transition into gown collar
-    #   (c) Skin-to-collar color blending at the jaw boundary
-    import numpy as np
-    hr_w, hr_h = head_region.size
-    alpha_arr = np.array(head_region.split()[3], dtype=np.float32)
-
-    # Jaw Y position within the cropped head region
-    jaw_y_in_crop = scaled_chin_y  # chin is at this Y in the cropped region
-    FEATHER_PX = 18  # Bottom feather pixels
-    SIDE_FADE_START = max(0, jaw_y_in_crop - int(scaled_face_h * 0.15))
-
-    # Vectorized: create x-distance array once
-    x_coords = np.arange(hr_w, dtype=np.float32)
-    cx = hr_w / 2.0
-
-    for y_px in range(hr_h):
-        # (a) Side fade: progressively narrow the visible width below jawline
-        if y_px > SIDE_FADE_START:
-            progress = (y_px - SIDE_FADE_START) / max(1, hr_h - SIDE_FADE_START)
-            # Visible width narrows from 100% to 60% at the bottom
-            visible_half_w = cx * (1.0 - 0.4 * progress)
-            fade_zone = max(8, cx * 0.12)  # 12% fade zone, min 8px
-            dist_from_center = np.abs(x_coords - cx)
-            side_fade = np.clip(1.0 - (dist_from_center - visible_half_w + fade_zone) / fade_zone, 0.0, 1.0)
-            alpha_arr[y_px, :] *= side_fade
-
-        # (b) Bottom feather: linear fade in last FEATHER_PX rows
-        dist_from_bottom = hr_h - 1 - y_px
-        if dist_from_bottom < FEATHER_PX:
-            alpha_arr[y_px, :] *= dist_from_bottom / FEATHER_PX
-
-    head_mask = Image.fromarray(alpha_arr.clip(0, 255).astype(np.uint8), mode="L")
-
-    # (c) Skin-to-collar color blending at the jaw boundary.
-    # Sample gown collar color and blend the bottom edge of the head toward it.
-    # This eliminates the visible skin-tone mismatch at the transition.
-    BLEND_ZONE = 25  # pixels of color blending above the bottom
-    head_rgb_arr = np.array(head_region.convert("RGB"), dtype=np.float32)
-    # Sample gown collar color from just below where the head will be pasted
-    gown_sample_y = min(gown_h - 1, gown_neck_y + 10)
-    gown_rgb = np.array(gown.convert("RGB"), dtype=np.float32)
-    collar_strip = gown_rgb[gown_sample_y, gown_w // 4 : gown_w * 3 // 4, :]
-    # Use median color of the collar center strip
-    collar_color = np.median(collar_strip, axis=0)
-    for y_px in range(max(0, hr_h - BLEND_ZONE), hr_h):
-        blend_t = (y_px - (hr_h - BLEND_ZONE)) / max(1, BLEND_ZONE)
-        blend_t = blend_t ** 1.5  # Ease-in: subtle at top, stronger at bottom
-        head_rgb_arr[y_px, :, :] = head_rgb_arr[y_px, :, :] * (1.0 - blend_t) + collar_color * blend_t
-    # Rebuild head_region RGBA with blended colors
-    blended_rgb = Image.fromarray(head_rgb_arr.clip(0, 255).astype(np.uint8), mode="RGB")
-    head_region = Image.merge("RGBA", (*blended_rgb.split(), head_region.split()[3]))
-
-    # Paste head onto output ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â gown collar covers the chin-to-neck transition
-    output.paste(head_region, (head_paste_x, head_paste_y), head_mask)
-
-    print(f"[gown] Head pasted at ({head_paste_x}, {head_paste_y}), crop_w={head_crop_w} out={out_w}x{out_h}", flush=True)
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 7. Overlay graduation cap BEFORE final resize ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    # The pre-resize canvas (out_w ÃƒÆ’Ã¢â‚¬â€ out_h) has more headroom above the face
-    # than the final 1024ÃƒÆ’Ã¢â‚¬â€1024, so the cap fits naturally.
-    # NOTE: face_x within cropped region = scaled_face_x - head_crop_left
-    cap_face_box = (
-        head_paste_x + (scaled_face_x - head_crop_left),
-        head_paste_y + scaled_face_y,
-        scaled_face_w,
-        scaled_face_h,
-    )
-    print(f"[gown] Cap face_box (pre-resize): {cap_face_box}", flush=True)
-
-    # Convert to bytes for cap overlay
-    buf = BytesIO()
-    output.convert("RGB").save(buf, format="PNG")
-    buf.seek(0)
-    capped_bytes = _overlay_graduation_cap(buf.getvalue(), face_box=cap_face_box)
-
-    # Reload with cap applied
-    output = Image.open(BytesIO(capped_bytes)).convert("RGBA")
-
-    # Resize output to gown template's original size
-    if output.size[1] != gown_h or output.size[0] != gown_w:
-        output = output.resize((gown_w, gown_h), Image.LANCZOS)
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 8. Final output ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    buf = BytesIO()
-    output.convert("RGB").save(buf, format="PNG")
-    buf.seek(0)
-    result_bytes = buf.getvalue()
-
-    print(f"[gown] Template composite complete: {len(result_bytes):,} bytes", flush=True)
-    return result_bytes
 
 
 def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
     """
     Main outfit function.
     All outfits: Cloudinary gen_replace first (fast, reliable), OpenAI fallback.
-    Convocation outfits get a graduation cap overlay applied after the outfit swap.
     """
     if outfit_type not in OUTFIT_CLOUDINARY:
         return image_bytes
-
-    is_convocation = outfit_type.startswith("convocation")
 
     # Try Cloudinary gen_replace first (fast, reliable)
     result = _apply_outfit_cloudinary(image_bytes, outfit_type)
@@ -1280,129 +867,11 @@ def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
         print("[outfit] Cloudinary failed, trying OpenAI fallback...", flush=True)
         result = _apply_outfit_openai(image_bytes, outfit_type)
 
-    # For convocation outfits, overlay the graduation cap
-    if is_convocation and result and result != image_bytes:
-        print(f"[outfit] Adding graduation cap for '{outfit_type}'...", flush=True)
-        result = _overlay_graduation_cap(result, face_box=None)
-
     return result
 
 
 
 
-def _overlay_graduation_cap(image_bytes: bytes, face_box: tuple = None) -> bytes:
-    """
-    Overlay a graduation cap PNG on top of the person's head.
-    face_box: (x, y, w, h) from OpenCV face detection on the ORIGINAL image.
-    """
-    try:
-        cap_img = Image.open(_CAP_IMAGE_PATH).convert("RGBA")
-    except Exception as e:
-        print(f"[cap] Cap image not found: {e}", flush=True)
-        return image_bytes
-
-    try:
-        img = Image.open(BytesIO(image_bytes)).convert("RGBA")
-        img_w, img_h = img.size
-
-        if face_box:
-            face_left, face_top, face_w, face_h = face_box
-            print(f"[cap] Using pre-detected face: top={face_top} left={face_left} w={face_w} h={face_h}", flush=True)
-        else:
-            # Try OpenCV on this image
-            if _HAS_CV2 and _HAS_NUMPY:
-                try:
-                    import numpy as np
-                    img_arr = np.array(img.convert("RGB"))
-                    gray = cv2.cvtColor(img_arr, cv2.COLOR_RGB2GRAY)
-                    face_cascade = cv2.CascadeClassifier(
-                        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-                    )
-                    faces = face_cascade.detectMultiScale(gray, 1.1, 5, minSize=(50, 50))
-                    if len(faces) > 0:
-                        fx, fy, fw, fh = max(faces, key=lambda f: f[2] * f[3])
-                        face_left, face_top, face_w, face_h = int(fx), int(fy), int(fw), int(fh)
-                    else:
-                        raise ValueError("No face found")
-                except Exception:
-                    face_w = int(img_w * 0.30)
-                    face_h = int(img_h * 0.20)
-                    face_left = (img_w - face_w) // 2
-                    face_top = int(img_h * 0.15)
-                    print("[cap] Using heuristic face position", flush=True)
-            else:
-                face_w = int(img_w * 0.30)
-                face_h = int(img_h * 0.20)
-                face_left = (img_w - face_w) // 2
-                face_top = int(img_h * 0.15)
-                print("[cap] Using heuristic face position", flush=True)
-
-        # Size cap adaptively based on face-to-image ratio:
-        #   close-up (face > 40% img): cap at 1.10x face width
-        #   half-body (15-40%): cap at 1.20x face width
-        #   full-body (< 15%): cap at 1.40x face width
-        face_ratio = face_h / img_h
-        if face_ratio > 0.40:
-            cap_mult = 1.10
-        elif face_ratio > 0.15:
-            cap_mult = 1.20
-        else:
-            cap_mult = 1.40
-        cap_w = int(face_w * cap_mult)
-        # Clamp cap to max 55% of image width
-        cap_w = min(cap_w, int(img_w * 0.55))
-        cap_h = int(cap_img.height * cap_w / cap_img.width)
-        cap_resized = cap_img.resize((cap_w, cap_h), Image.LANCZOS)
-        print(f"[cap] face_ratio={face_ratio:.2f} cap_mult={cap_mult} cap_size={cap_w}x{cap_h}", flush=True)
-
-        # Horizontal: blend face center with image center for better alignment.
-        face_center_x = face_left + face_w // 2
-        head_center_x = int(face_center_x * 0.7 + (img_w // 2) * 0.3)
-        cap_x = head_center_x - cap_w // 2
-
-        # Vertical: position cap so dome sits firmly ON the skull.
-        # Cap PNG analysis: dome bottom rim is at 67% of cap height.
-        # Reference photos show the dome bottom should be at mid-forehead
-        # (roughly 40-50% into the face bbox from top).
-        # face_top in OpenCV ÃƒÂ¢Ã¢â‚¬Â°Ã‹â€  forehead/eyebrow line.
-        dome_bottom_ratio = 0.67
-        cap_y = face_top - int(cap_h * dome_bottom_ratio)
-        # Push dome down so rim sits at forehead level (above eyebrows).
-        # 30% of face_h places the dome rim at the upper forehead,
-        # ensuring it doesn't cover the eyes.
-        cap_y += int(face_h * 0.30)
-
-        # Clamp horizontal only
-        cap_x = max(0, min(cap_x, img_w - cap_w))
-
-        # Handle negative cap_y: instead of clamping to 0 (which makes the
-        # cap float), crop the top of the cap so the dome still sits at
-        # the correct position on the skull. We sacrifice some mortarboard
-        # but the dome placement is always correct.
-        if cap_y < 0:
-            crop_top = abs(cap_y)
-            # Only crop if we'd still have at least 30% of the cap visible
-            if crop_top < cap_h * 0.70:
-                cap_resized = cap_resized.crop((0, crop_top, cap_w, cap_h))
-                cap_h = cap_resized.height
-                print(f"[cap] Cropped {crop_top}px from top (cap_y was {cap_y})", flush=True)
-                cap_y = 0
-            else:
-                cap_y = 0  # Extreme case: just clamp
-
-        # Composite
-        img.paste(cap_resized, (cap_x, cap_y), cap_resized)
-
-        buf = BytesIO()
-        result = img.convert("RGB")
-        result.save(buf, format="PNG")
-        buf.seek(0)
-        print(f"[cap] Cap overlaid at ({cap_x}, {cap_y}), size {cap_w}ÃƒÆ’Ã¢â‚¬â€{cap_h}", flush=True)
-        return buf.getvalue()
-
-    except Exception as e:
-        print(f"[cap] Overlay failed: {e}", flush=True)
-        return image_bytes
 # ---------------------------------------------------------------------------
 # Input Classification & Smart Pre-crop
 # ---------------------------------------------------------------------------
@@ -1496,11 +965,8 @@ def _needs_upscale(face_box: dict | None, img: Image.Image) -> bool:
 def process_single_image(
     input_image_bytes, bg_rgb: tuple[int, int, int], frame_w: int, frame_h: int,
     outfit: str = "none", pre_cropped: bool = False, template: str = "passport",
-    conv_bg: str = "dark_smoky", conv_bg_image: bytes = None,
 ):
     _template = template  # stored for use in framing call
-    _conv_bg = conv_bg
-    _conv_bg_image = conv_bg_image
     # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ Pre-check: reject strongly side-facing before spending API credits ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
     if _HAS_CV2 and _HAS_NUMPY:
         try:
@@ -1560,15 +1026,6 @@ def process_single_image(
         resized_rgb = subject_rgb.resize((frame_w, frame_h), Image.LANCZOS)
         resized_alpha = alpha_mask.resize((frame_w, frame_h), Image.LANCZOS)
 
-        # Convocation: use studio backdrop instead of flat bg color
-        if _template == "convocation":
-            frame = _convocation_composite(
-                resized_rgb, resized_alpha, frame_w, frame_h,
-                backdrop_style=_conv_bg, custom_bg_bytes=_conv_bg_image,
-            )
-            print(f"[pre_cropped] DONE convocation - output={frame.size}")
-            return frame
-
         frame = Image.new("RGB", (frame_w, frame_h), bg_rgb)
         frame.paste(resized_rgb, (0, 0), resized_alpha)
         print(f"[pre_cropped] DONE - output={frame_w}x{frame_h}")
@@ -1578,21 +1035,6 @@ def process_single_image(
     # NON-CROPPED PATH: Full pipeline with Cloudinary enhancement + ICAO framing
     # ÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚ÂÃƒÂ¢Ã¢â‚¬Â¢Ã‚Â
 
-    # Template-composited convocation: skip all the heavy processing.
-    # The composite already has the gown, cap, and correct proportions.
-    if _is_template_composite and _template == "convocation":
-        print("[non-cropped] Template composite detected ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skipping bg removal, going straight to backdrop")
-        comp_img = Image.open(BytesIO(input_image_bytes)).convert("RGB")
-        resized_rgb = comp_img.resize((frame_w, frame_h), Image.LANCZOS)
-        import numpy as np
-        arr = np.array(resized_rgb)
-        gray = np.mean(arr, axis=2)
-        alpha_arr = np.where(gray > 15, 255, 0).astype(np.uint8)
-        resized_alpha = Image.fromarray(alpha_arr, mode="L")
-        return _convocation_composite(
-            resized_rgb, resized_alpha, frame_w, frame_h,
-            backdrop_style=_conv_bg, custom_bg_bytes=_conv_bg_image,
-        )
 
     # Save original input dimensions BEFORE APIs may change them
     _orig_input = Image.open(BytesIO(input_image_bytes))
@@ -1684,24 +1126,6 @@ def process_single_image(
 
     _tmpl = locals().get("_template", "passport")
 
-    # Convocation: frame the subject first, then composite onto studio backdrop
-    if _tmpl == "convocation":
-        # Use framing to get properly cropped subject with alpha
-        framed = _center_subject_in_passport_frame(
-            enh_rgb, alpha_cutout, frame_w, frame_h, (0, 0, 0),
-            face_data=f_data, template=_tmpl, return_with_alpha=True,
-        )
-        # If framing returned RGBA (with alpha), split and composite
-        if framed.mode == "RGBA":
-            f_rgb = framed.convert("RGB")
-            f_alpha = framed.split()[3]
-        else:
-            f_rgb = framed
-            f_alpha = Image.new("L", framed.size, 255)
-        return _convocation_composite(
-            f_rgb, f_alpha, frame_w, frame_h,
-            backdrop_style=_conv_bg, custom_bg_bytes=_conv_bg_image,
-        )
 
     return _center_subject_in_passport_frame(
         enh_rgb, alpha_cutout, frame_w, frame_h, bg_rgb, face_data=f_data, template=_tmpl
@@ -1754,9 +1178,9 @@ def log_job(
 
 @app.route("/api/outfit/generate", methods=["POST"])
 def api_outfit_generate():
-    """Upload photo + fire n8n webhook to generate AI gown via OpenAI.
+    """Upload photo + fire n8n webhook to generate AI outfit via OpenAI.
 
-    Called when user clicks a gown card (TU/PU). The n8n workflow
+    Called when user selects an outfit (shirt/blazer/suit). The n8n workflow
     receives the image + prompt, calls OpenAI API, uploads the result
     to Cloudinary, and calls back with the result_url.
     """
@@ -1813,24 +1237,6 @@ def api_outfit_generate():
     host = request.headers.get("X-Forwarded-Host", request.host)
     callback_url = f"{scheme}://{host}/api/outfit/{job_id}/complete"
 
-    # Upload gown reference to Cloudinary so n8n can access it (no auth issues)
-    gown_image_map = {
-        "convocation_tu": os.path.join(_STATIC_DIR, "gown_tu.png"),
-        "convocation_pu": os.path.join(_STATIC_DIR, "gown_pu.png"),
-    }
-    gown_reference_url = ""
-    gown_local_path = gown_image_map.get(outfit_type, "")
-    if gown_local_path and os.path.exists(gown_local_path):
-        try:
-            ref_upload = cloudinary.uploader.upload(
-                gown_local_path, resource_type="image",
-                public_id=f"photopro_ref_{outfit_type}",
-                overwrite=True,
-            )
-            gown_reference_url = ref_upload.get("secure_url", "")
-            print(f"[outfit-gen] Gown ref uploaded: {gown_reference_url[:60]}")
-        except Exception as e:
-            print(f"[outfit-gen] Gown ref upload failed: {e}")
 
     webhook_payload = {
         "action": "outfit",
@@ -1838,7 +1244,6 @@ def api_outfit_generate():
         "image_url": input_url,
         "outfit_type": outfit_type,
         "prompt": prompt,
-        "gown_reference_url": gown_reference_url,
         "callback_url": callback_url,
         "callback_secret": N8N_CALLBACK_SECRET,
         "openai_api_key": OPENAI_API_KEY or "",
@@ -2401,10 +1806,7 @@ def process():
         sheet_w, sheet_h = 1200, 1800   # 4ÃƒÆ’Ã¢â‚¬â€6 inches at 300 DPI
         margin_x, margin_y, horizontal_gap = 10, 10, 10
 
-    if template == "convocation":
-        passport_width  = int(request.form.get("width", 900))
-        passport_height = int(request.form.get("height", 1200))  # 3:4 ratio
-    elif template == "standard_id":
+    if template == "standard_id":
         passport_width = 480 
         passport_height = 600
     elif template == "square":
@@ -2419,13 +1821,6 @@ def process():
     bg_rgb = _parse_bg_rgb(request.form)
     outfit = request.form.get("outfit", "none")
 
-    # Convocation studio backdrop selection
-    conv_bg = request.form.get("conv_bg", "dark_smoky")
-    conv_bg_image = None
-    if "conv_bg_image" in request.files:
-        _cbf = request.files["conv_bg_image"]
-        if _cbf and _cbf.filename:
-            conv_bg_image = _cbf.read()
 
     images_data = []
     i = 0
@@ -2451,7 +1846,6 @@ def process():
             img = process_single_image(
                 img_bytes, bg_rgb, passport_width, passport_height,
                 outfit=outfit, pre_cropped=pre_cropped, template=template,
-                conv_bg=conv_bg, conv_bg_image=conv_bg_image,
             )
             img = ImageOps.expand(img, border=border, fill="black")
             passport_images.append((img, copies))
@@ -2492,43 +1886,6 @@ def process():
                     elapsed_ms,
                 )
                 return {"error": f"{e.__class__.__name__}: {err_str}"}, 500
-
-    # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ CONVOCATION: single large portrait per page ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
-    if template == "convocation":
-        pages = []
-        page_bg = (25, 22, 20)  # Dark page background
-        for passport_img, copies in passport_images:
-            # The image already has white border from _convocation_composite
-            # Scale to fill the page with margins
-            img_w, img_h = passport_img.size
-            avail_page_w = sheet_w - 2 * margin_x
-            avail_page_h = sheet_h - 2 * margin_y
-            scale_fit = min(avail_page_w / img_w, avail_page_h / img_h)
-            final_w = int(img_w * scale_fit)
-            final_h = int(img_h * scale_fit)
-            scaled_img = passport_img.resize((final_w, final_h), Image.LANCZOS)
-            for _ in range(copies):
-                page = Image.new("RGB", (sheet_w, sheet_h), page_bg)
-                px = (sheet_w - final_w) // 2
-                py = (sheet_h - final_h) // 2
-                page.paste(scaled_img, (px, py))
-                pages.append(page)
-
-        output = BytesIO()
-        if len(pages) == 1:
-            pages[0].save(output, format="PDF", dpi=(300, 300))
-        else:
-            pages[0].save(
-                output, format="PDF", dpi=(300, 300),
-                save_all=True, append_images=pages[1:],
-            )
-        output.seek(0)
-        elapsed_ms = int((time.time() - t_start) * 1000)
-        log_job(aid, len(images_data), total_copies, "success", None, elapsed_ms)
-        response = make_response(output.getvalue())
-        response.headers["Content-Type"] = "application/pdf"
-        response.headers["Content-Disposition"] = "attachment; filename=convocation-portrait.pdf"
-        return response
 
     paste_w = passport_width + 2 * border
     paste_h = passport_height + 2 * border
@@ -2618,10 +1975,7 @@ def process_photo():
     template = request.form.get("template", "passport")
 
     DPI = 300
-    if template == "convocation":
-        passport_width = int(request.form.get("width", 900))
-        passport_height = int(request.form.get("height", 1200))
-    elif template == "standard_id":
+    if template == "standard_id":
         passport_width = 480
         passport_height = 600
     elif template == "square":
@@ -2636,13 +1990,6 @@ def process_photo():
     fmt = request.form.get("format", "jpg").lower()
     pre_cropped = request.form.get("pre_cropped", "0") == "1"
 
-    # Convocation studio backdrop
-    conv_bg = request.form.get("conv_bg", "dark_smoky")
-    conv_bg_image = None
-    if "conv_bg_image" in request.files:
-        _cbf = request.files["conv_bg_image"]
-        if _cbf and _cbf.filename:
-            conv_bg_image = _cbf.read()
 
     file = request.files.get("image_0") or request.files.get("image")
     if not file:
@@ -2654,7 +2001,6 @@ def process_photo():
         img = process_single_image(
             img_bytes, bg_rgb, passport_width, passport_height,
             outfit=outfit, pre_cropped=pre_cropped, template=template,
-            conv_bg=conv_bg, conv_bg_image=conv_bg_image,
         )
     except Exception as e:
         err_str = str(e)

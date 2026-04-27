@@ -1,5 +1,5 @@
 {
-  "name": "PhotoPro — Process Passport Photo",
+  "name": "PhotoPro \u2014 Process Passport Photo",
   "nodes": [
     {
       "parameters": {
@@ -12,24 +12,87 @@
       "name": "Webhook Trigger",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [200, 300]
+      "position": [
+        200,
+        300
+      ]
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
-            {"id": "1", "name": "job_id", "value": "={{ $json.body.job_id }}", "type": "string"},
-            {"id": "2", "name": "image_url", "value": "={{ $json.body.image_url }}", "type": "string"},
-            {"id": "3", "name": "outfit", "value": "={{ $json.body.outfit }}", "type": "string"},
-            {"id": "4", "name": "bg_r", "value": "={{ $json.body.bg_r }}", "type": "number"},
-            {"id": "5", "name": "bg_g", "value": "={{ $json.body.bg_g }}", "type": "number"},
-            {"id": "6", "name": "bg_b", "value": "={{ $json.body.bg_b }}", "type": "number"},
-            {"id": "7", "name": "callback_url", "value": "={{ $json.body.callback_url }}", "type": "string"},
-            {"id": "8", "name": "callback_secret", "value": "={{ $json.body.callback_secret }}", "type": "string"},
-            {"id": "9", "name": "remove_bg_api_key", "value": "={{ $json.body.remove_bg_api_key }}", "type": "string"},
-            {"id": "10", "name": "frame_w", "value": "={{ $json.body.frame_w }}", "type": "number"},
-            {"id": "11", "name": "frame_h", "value": "={{ $json.body.frame_h }}", "type": "number"},
-            {"id": "12", "name": "pre_cropped", "value": "={{ $json.body.pre_cropped }}", "type": "boolean"}
+            {
+              "id": "1",
+              "name": "job_id",
+              "value": "={{ $json.body.job_id }}",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "image_url",
+              "value": "={{ $json.body.image_url }}",
+              "type": "string"
+            },
+            {
+              "id": "3",
+              "name": "outfit",
+              "value": "={{ $json.body.outfit }}",
+              "type": "string"
+            },
+            {
+              "id": "4",
+              "name": "bg_r",
+              "value": "={{ $json.body.bg_r }}",
+              "type": "number"
+            },
+            {
+              "id": "5",
+              "name": "bg_g",
+              "value": "={{ $json.body.bg_g }}",
+              "type": "number"
+            },
+            {
+              "id": "6",
+              "name": "bg_b",
+              "value": "={{ $json.body.bg_b }}",
+              "type": "number"
+            },
+            {
+              "id": "7",
+              "name": "callback_url",
+              "value": "={{ $json.body.callback_url }}",
+              "type": "string"
+            },
+            {
+              "id": "8",
+              "name": "callback_secret",
+              "value": "={{ $json.body.callback_secret }}",
+              "type": "string"
+            },
+            {
+              "id": "9",
+              "name": "remove_bg_api_key",
+              "value": "={{ $json.body.remove_bg_api_key }}",
+              "type": "string"
+            },
+            {
+              "id": "10",
+              "name": "frame_w",
+              "value": "={{ $json.body.frame_w }}",
+              "type": "number"
+            },
+            {
+              "id": "11",
+              "name": "frame_h",
+              "value": "={{ $json.body.frame_h }}",
+              "type": "number"
+            },
+            {
+              "id": "12",
+              "name": "pre_cropped",
+              "value": "={{ $json.body.pre_cropped }}",
+              "type": "boolean"
+            }
           ]
         },
         "options": {}
@@ -38,7 +101,10 @@
       "name": "Parse Input",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [420, 300]
+      "position": [
+        420,
+        300
+      ]
     },
     {
       "parameters": {
@@ -56,7 +122,10 @@
       "name": "Download Image",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [640, 300]
+      "position": [
+        640,
+        300
+      ]
     },
     {
       "parameters": {
@@ -85,7 +154,10 @@
       "name": "Outfit Needed?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [860, 300]
+      "position": [
+        860,
+        300
+      ]
     },
     {
       "parameters": {
@@ -94,7 +166,7 @@
           "value": "models/gemini-2.0-flash-exp",
           "mode": "list"
         },
-        "text": "={{ (() => { const outfitPrompts = { 'shirt': 'Replace the person\\'s clothing below the neck with a professional white formal dress shirt with clean collar, natural fabric folds. Keep the face, hair, and skin exactly unchanged. Maintain the same lighting and color tone.', 'blazer': 'Replace the person\\'s clothing below the neck with a professional dark navy blazer jacket over a white dress shirt with clean collar. Keep the face, hair, and skin exactly unchanged. Maintain the same lighting.', 'suit': 'Replace the person\\'s clothing below the neck with a professional dark formal business suit with white dress shirt and dark silk tie, symmetrical collar. Keep the face, hair, and skin exactly unchanged. Maintain the same lighting.', 'convocation': 'Replace the person\\'s clothing with a black academic graduation gown with square mortarboard cap on head. Keep the face and skin exactly unchanged. Formal portrait lighting.' }; return outfitPrompts[$('Parse Input').item.json.outfit] || 'Keep the image unchanged'; })() }}",
+        "text": "={{ (() => { const outfitPrompts = { 'shirt': 'Replace the person\\'s clothing below the neck with a professional white formal dress shirt with clean collar, natural fabric folds. Keep the face, hair, and skin exactly unchanged. Maintain the same lighting and color tone.', 'blazer': 'Replace the person\\'s clothing below the neck with a professional dark navy blazer jacket over a white dress shirt with clean collar. Keep the face, hair, and skin exactly unchanged. Maintain the same lighting.', 'suit': 'Replace the person\\'s clothing below the neck with a professional dark formal business suit with white dress shirt and dark silk tie, symmetrical collar. Keep the face, hair, and skin exactly unchanged. Maintain the same lighting. }; return outfitPrompts[$('Parse Input').item.json.outfit] || 'Keep the image unchanged'; })() }}",
         "options": {
           "maxOutputTokens": 8192,
           "temperature": 0.4
@@ -104,7 +176,10 @@
       "name": "Gemini Outfit Swap",
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1,
-      "position": [1080, 200],
+      "position": [
+        1080,
+        200
+      ],
       "credentials": {
         "googleGeminiApi": {
           "id": "",
@@ -152,17 +227,23 @@
       "name": "Remove Background",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1300, 300]
+      "position": [
+        1300,
+        300
+      ]
     },
     {
       "parameters": {
-        "jsCode": "// Composite the bg-removed cutout onto the selected background color\n// and resize to target passport frame dimensions.\n\nconst vars = $('Parse Input').first().json;\nconst bgR = vars.bg_r || 255;\nconst bgG = vars.bg_g || 255;\nconst bgB = vars.bg_b || 255;\nconst frameW = vars.frame_w || 600;\nconst frameH = vars.frame_h || 750;\n\n// Get the binary data from Remove Background step\nconst binaryData = $input.first().binary;\nif (!binaryData || !binaryData.data) {\n  throw new Error('No binary data from background removal');\n}\n\n// For now, pass the cutout through — the Flask /download endpoint \n// will handle compositing on bg_color and resizing.\n// This node is a placeholder for future Sharp-based compositing.\n\nreturn [{\n  json: {\n    bg_r: bgR,\n    bg_g: bgG,\n    bg_b: bgB,\n    frame_w: frameW,\n    frame_h: frameH,\n    message: 'Background removed, ready for upload'\n  },\n  binary: binaryData\n}];"
+        "jsCode": "// Composite the bg-removed cutout onto the selected background color\n// and resize to target passport frame dimensions.\n\nconst vars = $('Parse Input').first().json;\nconst bgR = vars.bg_r || 255;\nconst bgG = vars.bg_g || 255;\nconst bgB = vars.bg_b || 255;\nconst frameW = vars.frame_w || 600;\nconst frameH = vars.frame_h || 750;\n\n// Get the binary data from Remove Background step\nconst binaryData = $input.first().binary;\nif (!binaryData || !binaryData.data) {\n  throw new Error('No binary data from background removal');\n}\n\n// For now, pass the cutout through \u2014 the Flask /download endpoint \n// will handle compositing on bg_color and resizing.\n// This node is a placeholder for future Sharp-based compositing.\n\nreturn [{\n  json: {\n    bg_r: bgR,\n    bg_g: bgG,\n    bg_b: bgB,\n    frame_w: frameW,\n    frame_h: frameH,\n    message: 'Background removed, ready for upload'\n  },\n  binary: binaryData\n}];"
       },
       "id": "compose-image",
       "name": "Prepare Result",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1520, 300]
+      "position": [
+        1520,
+        300
+      ]
     },
     {
       "parameters": {
@@ -177,7 +258,10 @@
       "name": "Upload to Cloudinary",
       "type": "n8n-nodes-base.cloudinary",
       "typeVersion": 1,
-      "position": [1740, 300],
+      "position": [
+        1740,
+        300
+      ],
       "credentials": {
         "cloudinaryApi": {
           "id": "",
@@ -211,7 +295,10 @@
       "name": "Callback to Flask",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1960, 300]
+      "position": [
+        1960,
+        300
+      ]
     },
     {
       "parameters": {
@@ -225,7 +312,10 @@
       "name": "Respond OK",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [2180, 300]
+      "position": [
+        2180,
+        300
+      ]
     },
     {
       "parameters": {
@@ -253,54 +343,117 @@
       "name": "Error Callback",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1520, 520]
+      "position": [
+        1520,
+        520
+      ]
     }
   ],
   "connections": {
     "Webhook Trigger": {
       "main": [
-        [{"node": "Parse Input", "type": "main", "index": 0}]
+        [
+          {
+            "node": "Parse Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Parse Input": {
       "main": [
-        [{"node": "Download Image", "type": "main", "index": 0}]
+        [
+          {
+            "node": "Download Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Download Image": {
       "main": [
-        [{"node": "Outfit Needed?", "type": "main", "index": 0}]
+        [
+          {
+            "node": "Outfit Needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Outfit Needed?": {
       "main": [
-        [{"node": "Gemini Outfit Swap", "type": "main", "index": 0}],
-        [{"node": "Remove Background", "type": "main", "index": 0}]
+        [
+          {
+            "node": "Gemini Outfit Swap",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Remove Background",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Gemini Outfit Swap": {
       "main": [
-        [{"node": "Remove Background", "type": "main", "index": 0}]
+        [
+          {
+            "node": "Remove Background",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Remove Background": {
       "main": [
-        [{"node": "Prepare Result", "type": "main", "index": 0}]
+        [
+          {
+            "node": "Prepare Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Prepare Result": {
       "main": [
-        [{"node": "Upload to Cloudinary", "type": "main", "index": 0}]
+        [
+          {
+            "node": "Upload to Cloudinary",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Upload to Cloudinary": {
       "main": [
-        [{"node": "Callback to Flask", "type": "main", "index": 0}]
+        [
+          {
+            "node": "Callback to Flask",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Callback to Flask": {
       "main": [
-        [{"node": "Respond OK", "type": "main", "index": 0}]
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     }
   },

@@ -42,8 +42,7 @@
             {"id": "7", "name": "prompt", "value": "={{ $('Webhook Trigger').item.json.body.prompt || '' }}", "type": "string"},
             {"id": "8", "name": "openai_api_key", "value": "={{ $('Webhook Trigger').item.json.body.openai_api_key || '' }}", "type": "string"},
             {"id": "9", "name": "outfit_type", "value": "={{ $('Webhook Trigger').item.json.body.outfit_type || '' }}", "type": "string"},
-            {"id": "10", "name": "cloudinary_cloud_name", "value": "={{ $('Webhook Trigger').item.json.body.cloudinary_cloud_name || '' }}", "type": "string"},
-            {"id": "11", "name": "gown_reference_url", "value": "={{ $('Webhook Trigger').item.json.body.gown_reference_url || '' }}", "type": "string"}
+            {"id": "10", "name": "cloudinary_cloud_name", "value": "={{ $('Webhook Trigger').item.json.body.cloudinary_cloud_name || '' }}", "type": "string"}
           ]
         },
         "options": {}

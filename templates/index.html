@@ -749,92 +749,7 @@
       color: #fff;
     }
 
-    /* Convocation Gown Sub-panel */
-    .conv-gown-panel {
-      background: linear-gradient(135deg, #1a1a2e, #16213e);
-      border: 1px solid rgba(212, 160, 23, 0.3);
-      border-radius: var(--radius);
-      padding: 16px;
-      margin-top: 12px;
-      animation: slideDown .3s ease;
-    }
-
-    @keyframes slideDown {
-      from {
-        opacity: 0;
-        transform: translateY(-8px);
-      }
-
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    .conv-gown-title {
-      font-weight: 700;
-      font-size: .85rem;
-      color: #d4a017;
-      margin: 0 0 10px 0;
-      letter-spacing: .03em;
-    }
-
-    .conv-gown-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 14px;
-    }
-
-    .conv-gown-card {
-      background: rgba(255, 255, 255, 0.05);
-      border: 2.5px solid rgba(255, 255, 255, 0.1);
-      border-radius: 10px;
-      overflow: hidden;
-      cursor: pointer;
-      transition: all .2s;
-      position: relative;
-      aspect-ratio: 4/5;
-    }
-
-    .conv-gown-card img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    .conv-gown-card:hover {
-      border-color: rgba(212, 160, 23, 0.5);
-      transform: translateY(-2px);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-    }
-
-    .conv-gown-card.active {
-      border-color: #d4a017;
-      box-shadow: 0 0 0 2px rgba(212, 160, 23, 0.4), 0 4px 12px rgba(212, 160, 23, 0.2);
-    }
-
-    .conv-gown-label {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      background: linear-gradient(transparent, rgba(0, 0, 0, 0.8));
-      padding: 18px 6px 6px;
-      text-align: center;
-    }
-
-    .conv-gown-name {
-      font-weight: 700;
-      font-size: .7rem;
-      color: #fff;
-    }
-
-    .conv-gown-desc {
-      font-size: .55rem;
-      color: rgba(255, 255, 255, 0.6);
-      margin-top: 1px;
-    }
+    
 
     .custom-size-panel {
       background: var(--card);
@@ -1276,102 +1191,7 @@
       color: var(--text);
     }
 
-    /* Convocation background chooser */
-    .conv-bg-panel {
-      margin-top: 16px;
-      padding: 16px;
-      border-radius: var(--radius);
-      background: var(--bg2);
-      border: 1px solid var(--border);
-      display: none;
-    }
-
-    .conv-bg-title {
-      font-size: .85rem;
-      font-weight: 700;
-      color: var(--text);
-      margin-bottom: 14px;
-    }
-
-    .conv-bg-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-
-    .conv-bg-card {
-      border-radius: 10px;
-      cursor: pointer;
-      border: 3px solid transparent;
-      transition: all var(--transition);
-      overflow: hidden;
-      position: relative;
-      aspect-ratio: 3/4;
-    }
-
-    .conv-bg-card img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-      border-radius: 7px;
-    }
-
-    .conv-bg-card:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-    }
-
-    .conv-bg-card.active {
-      border-color: var(--primary);
-      box-shadow: 0 0 0 2px var(--primary-mid);
-    }
-
-    .conv-bg-card .conv-bg-label {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      font-size: .65rem;
-      text-align: center;
-      color: #fff;
-      background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
-      padding: 12px 4px 5px;
-      font-weight: 600;
-      letter-spacing: .02em;
-    }
-
-    .conv-bg-upload-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .conv-bg-upload-btn {
-      padding: 8px 14px;
-      border-radius: var(--radius-sm);
-      border: 1px dashed var(--border);
-      background: var(--card);
-      font-size: .78rem;
-      cursor: pointer;
-      color: var(--text2);
-      transition: all var(--transition);
-    }
-
-    .conv-bg-upload-btn:hover {
-      border-color: var(--primary);
-      color: var(--primary);
-    }
-
-    .conv-bg-upload-name {
-      font-size: .72rem;
-      color: var(--muted);
-      max-width: 150px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+    
 
     /* ═══════════════════════════════════════════
        STEP 6 — DOWNLOAD
@@ -2548,20 +2368,7 @@
             <div class="size-card-dim">5 : 7 ratio</div>
             <div class="size-card-countries">Canada Passport</div>
           </div>
-          <div class="size-card" data-template="convocation" data-w="900" data-h="1200" data-lbl="12 × 16 inch"
-            id="sizeCard3">
-            <div class="size-card-flag" style="font-size:1.2rem;">🎓</div>
-            <div class="size-card-name">12 × 16 inch</div>
-            <div class="size-card-dim">3 : 4 portrait</div>
-            <div class="size-card-countries">Convocation · Graduation Frame</div>
-          </div>
-          <div class="size-card" data-template="custom" data-w="600" data-h="750" data-lbl="Custom" id="sizeCardCustom">
-            <div class="size-card-flag">⚙️</div>
-            <div class="size-card-name">Custom Size</div>
-            <div class="size-card-dim">Your dimensions</div>
-            <div class="size-card-countries">Any country / use case</div>
-          </div>
-        </div>
+          
 
         <!-- Custom size panel -->
         <div class="custom-size-panel" id="customSizePanel">
@@ -2781,70 +2588,10 @@
             <div class="outfit-desc">Suit + tie</div>
             <div class="outfit-check">✓</div>
           </div>
-          <div class="outfit-card" data-outfit="convocation" id="outfitConvocation">
-            <div class="outfit-icon">🎓</div>
-            <div class="outfit-name">Convocation</div>
-            <div class="outfit-desc">Graduation gown</div>
-            <div class="outfit-check">✓</div>
-          </div>
+          
         </div>
 
-        <!-- Convocation Studio Background Chooser (shown FIRST when convocation selected) -->
-        <div class="conv-bg-panel" id="convBgPanel">
-          <p class="conv-bg-title">Choose Studio Background</p>
-          <div class="conv-bg-grid" id="convBgGrid">
-            <div class="conv-bg-card active" data-conv-bg="dark_smoky" id="convBgSmoky" title="Dark Smoky">
-              <img src="/static/conv_bg_dark_smoky.jpg" alt="Dark Smoky" loading="lazy" />
-              <span class="conv-bg-label">Smoky</span>
-            </div>
-            <div class="conv-bg-card" data-conv-bg="dark_blue" id="convBgBlue" title="Dark Blue">
-              <img src="/static/conv_bg_dark_blue.jpg" alt="Dark Blue" loading="lazy" />
-              <span class="conv-bg-label">Blue</span>
-            </div>
-            <div class="conv-bg-card" data-conv-bg="dark_maroon" id="convBgMaroon" title="Dark Maroon">
-              <img src="/static/conv_bg_dark_maroon.jpg" alt="Dark Maroon" loading="lazy" />
-              <span class="conv-bg-label">Maroon</span>
-            </div>
-            <div class="conv-bg-card" data-conv-bg="dark_green" id="convBgGreen" title="Dark Green">
-              <img src="/static/conv_bg_dark_green.jpg" alt="Dark Green" loading="lazy" />
-              <span class="conv-bg-label">Green</span>
-            </div>
-            <div class="conv-bg-card" data-conv-bg="classic_gray" id="convBgGray" title="Classic Gray">
-              <img src="/static/conv_bg_classic_gray.jpg" alt="Classic Gray" loading="lazy" />
-              <span class="conv-bg-label">Gray</span>
-            </div>
-          </div>
-          <div class="conv-bg-upload-row">
-            <input type="file" id="convBgUpload" accept="image/jpeg,image/png,image/webp" style="display:none" />
-            <button type="button" class="conv-bg-upload-btn" id="convBgUploadBtn">
-              📁 Upload Custom Background
-            </button>
-            <span class="conv-bg-upload-name" id="convBgUploadName"></span>
-          </div>
-        </div>
-
-        <!-- Convocation Gown Style Sub-options -->
-        <div class="conv-gown-panel" id="convGownPanel" style="display:none;">
-          <p class="conv-gown-title">Choose Gown Style</p>
-          <div class="conv-gown-grid">
-            <div class="conv-gown-card active" data-gown="convocation_tu" id="gownTU">
-              <img src="/static/gown_tu.png" alt="TU Gown" loading="lazy" />
-              <div class="conv-gown-label">
-                <div class="conv-gown-name">TU</div>
-                <div class="conv-gown-desc">Tribhuvan University</div>
-              </div>
-            </div>
-            <div class="conv-gown-card" data-gown="convocation_pu" id="gownPU">
-              <img src="/static/gown_pu.png" alt="PU Gown" loading="lazy" />
-              <div class="conv-gown-label">
-                <div class="conv-gown-name">PU</div>
-                <div class="conv-gown-desc">Pokhara University</div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
+        
         <div class="outfit-note">
           <strong>How it works:</strong> Our AI replaces clothing below the chin with professional attire while keeping
           your face perfectly unchanged. The outfit blends naturally with your photo's lighting and skin tone.
@@ -3107,8 +2854,6 @@
       spacing: 10,
       border: 2,
       outfit: 'none',
-      convBg: 'dark_smoky',
-      convBgFile: null,
       pdfBlobUrl: null,
       photoBlobUrl: null,
       processedPhotoUrl: null,
@@ -3235,14 +2980,7 @@
         $('resultWrap').classList.remove('visible');
         $('downloadSetupWrap').style.display = 'block';
 
-        // Convocation: default to JPG (single portrait), not PDF sheet
-        if (state.template === 'convocation') {
-          state.format = 'jpg';
-          document.querySelectorAll('.format-btn:not(.paper-btn)').forEach(b => b.classList.remove('active'));
-          const jpgBtn = $('fmtJpg');
-          if (jpgBtn) jpgBtn.classList.add('active');
-        }
-
+        
         updatePrintPreview();
       }
     }
@@ -4234,11 +3972,7 @@
     const OUTFIT_SAMPLES = {
       shirt: '/static/outfit_shirt.png',
       blazer: '/static/outfit_blazer.png',
-      suit: '/static/outfit_suit.png',
-      convocation: '/static/gown_tu.png',
-      convocation_tu: '/static/gown_tu.png',
-      convocation_pu: '/static/gown_pu.png'
-    };
+      suit: '/static/outfit_suit.png',    };
 
     document.querySelectorAll('.outfit-card').forEach(card => {
       card.addEventListener('click', () => {
@@ -4246,18 +3980,7 @@
         card.classList.add('active');
         const baseOutfit = card.dataset.outfit;
 
-        // Show/hide convocation gown sub-panel + background chooser
-        const gownPanel = $('convGownPanel');
-        const bgPanel = $('convBgPanel');
-        if (baseOutfit === 'convocation' && gownPanel) {
-          gownPanel.style.display = 'block';
-          if (bgPanel) bgPanel.style.display = 'block';
-          // Use the selected gown variant (default: convocation_tu)
-          const activeGown = gownPanel.querySelector('.conv-gown-card.active');
-          state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_tu';
-        } else {
-          if (gownPanel) gownPanel.style.display = 'none';
-          if (bgPanel) bgPanel.style.display = 'none';
+                  if (bgPanel) bgPanel.style.display = 'none';
           state.outfit = baseOutfit;
         }
 
@@ -4265,10 +3988,7 @@
         const outfitNote = $('previewOutfitNote');
         const outfitLabel = $('previewOutfitLabel');
         const outfitNames = {
-          none: 'Original', shirt: 'Formal Shirt', blazer: 'Blazer', suit: 'Full Suit',
-          convocation: 'Convocation Gown', convocation_tu: 'TU Gown',
-          convocation_pu: 'PU Gown'
-        };
+          none: 'Original', shirt: 'Formal Shirt', blazer: 'Blazer', suit: 'Full Suit',        };
         if (outfitNote && outfitLabel) {
           if (state.outfit === 'none') {
             outfitNote.style.display = 'none';
@@ -4286,8 +4006,7 @@
             const photoSrc = state.croppedUrl || (getSelectedPhoto() ? getSelectedPhoto().url : null);
             if (photoSrc) previewImg.src = photoSrc;
           } else if (OUTFIT_SAMPLES[state.outfit]) {
-            // Show the exact gown variant preview (or outfit preview)
-            previewImg.src = OUTFIT_SAMPLES[state.outfit];
+                        previewImg.src = OUTFIT_SAMPLES[state.outfit];
           } else if (OUTFIT_SAMPLES[baseOutfit]) {
             previewImg.src = OUTFIT_SAMPLES[baseOutfit];
           }
@@ -4295,27 +4014,7 @@
       });
     });
 
-    // Convocation gown style selection — triggers n8n AI generation
-    document.querySelectorAll('.conv-gown-card').forEach(card => {
-      card.addEventListener('click', () => {
-        document.querySelectorAll('.conv-gown-card').forEach(c => c.classList.remove('active'));
-        card.classList.add('active');
-        state.outfit = card.dataset.gown;
-        // Update label
-        const outfitLabel = $('previewOutfitLabel');
-        const gownNames = {
-          convocation_tu: 'TU Gown', convocation_pu: 'PU Gown'
-        };
-        if (outfitLabel) outfitLabel.textContent = gownNames[state.outfit] || state.outfit;
-
-        // Show static preview immediately while AI generates
-        const previewImg = $('previewImg');
-        if (previewImg && OUTFIT_SAMPLES[state.outfit]) {
-          previewImg.src = OUTFIT_SAMPLES[state.outfit];
-        }
-
-        // ── Trigger n8n AI outfit generation ──
-        triggerOutfitGeneration(state.outfit);
+    
       });
     });
 
@@ -4408,7 +4107,7 @@
                 previewImg.src = statusData.result_url;
               }
               showOutfitLoading(false);
-              showToast('🎓 AI gown generated!', 'info');
+              showToast('✅ AI outfit generated!', 'info');
               console.log('[outfit-gen] Done! Preview updated with AI result');
             } else if (statusData.status === 'error') {
               clearInterval(outfitPollTimer);
@@ -4438,7 +4137,7 @@
         overlay.innerHTML = `
           <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
             <div class="spinner" style="width:32px;height:32px;"></div>
-            <div style="font-size:.78rem;font-weight:600;color:var(--primary);">🎓 AI is generating your gown...</div>
+            <div style="font-size:.78rem;font-weight:600;color:var(--primary);">⏳ AI is generating your outfit...</div>
             <div style="font-size:.65rem;color:var(--muted);">This may take 10-30 seconds</div>
           </div>
         `;
@@ -4459,60 +4158,21 @@
       }
     }
 
-    // Convocation background card selection
-    document.querySelectorAll('.conv-bg-card').forEach(swatch => {
-      swatch.addEventListener('click', () => {
-        document.querySelectorAll('.conv-bg-card').forEach(s => s.classList.remove('active'));
-        swatch.classList.add('active');
-        state.convBg = swatch.dataset.convBg;
-        state.convBgFile = null;  // Clear custom upload when preset chosen
-        $('convBgUploadName').textContent = '';
-        console.log('[conv-bg] Selected preset:', state.convBg);
-      });
-    });
-
-    // Convocation custom background upload
-    $('convBgUploadBtn').addEventListener('click', () => $('convBgUpload').click());
-    $('convBgUpload').addEventListener('change', () => {
-      const file = $('convBgUpload').files[0];
-      if (file) {
-        state.convBgFile = file;
-        state.convBg = 'custom';
+    
         // Deselect all preset cards
         document.querySelectorAll('.conv-bg-card').forEach(s => s.classList.remove('active'));
-        $('convBgUploadName').textContent = file.name;
         console.log('[conv-bg] Custom background:', file.name, file.size, 'bytes');
       }
     });
 
-    // Auto-link: when convocation size is selected, auto-select convocation outfit + 12x16 paper
-    document.querySelectorAll('.size-card').forEach(card => {
-      card.addEventListener('click', () => {
-        if (card.dataset.template === 'convocation') {
-          // Auto-select convocation outfit
-          const convCard = $('outfitConvocation');
-          if (convCard) {
-            document.querySelectorAll('.outfit-card').forEach(c => c.classList.remove('active'));
-            convCard.classList.add('active');
-            const gownPanel = $('convGownPanel');
-            if (gownPanel) gownPanel.style.display = 'block';
-            const bgPanel = $('convBgPanel');
-            if (bgPanel) bgPanel.style.display = 'block';
-            const activeGown = gownPanel ? gownPanel.querySelector('.conv-gown-card.active') : null;
-            state.outfit = activeGown ? activeGown.dataset.gown : 'convocation_tu';
-          }
+              }
           // Auto-select 12x16 paper
           const paper12 = $('paper12x16');
           if (paper12) {
             document.querySelectorAll('.paper-btn').forEach(b => b.classList.remove('active'));
             paper12.classList.add('active');
             state.paperSize = '12x16';
-          }
-          // Convocation = single portrait per sheet
-          setCopies(1);
-        } else {
-          // Non-convocation: reset to default 6 copies
-          setCopies(6);
+          }          setCopies(6);
         }
       });
     });
@@ -4697,19 +4357,7 @@
           if (prepResp.ok) {
             const prepData = await prepResp.json();
 
-            // Server-processed convocation (gown + cap already applied)
-            if (prepData.server_processed && prepData.image_b64) {
-              console.log('[outfit] Server processed convocation outfit');
-              $('processingMsg').textContent = 'Convocation outfit applied!';
-              progress = 55;
-              // Convert base64 to blob
-              const byteChars = atob(prepData.image_b64);
-              const byteArr = new Uint8Array(byteChars.length);
-              for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
-              const outfitBlob = new Blob([byteArr], { type: prepData.mime_type || 'image/png' });
-              finalFile = new File([outfitBlob], 'outfit.png', { type: 'image/png' });
-              console.log(`[outfit] Convocation image: ${outfitBlob.size} bytes`);
-              $('processingMsg').textContent = 'Outfit applied! Removing background…';
+                          $('processingMsg').textContent = 'Outfit applied! Removing background…';
             }
             // Regular outfit: two-step URL approach
             else if (prepData.transformed_url) {
@@ -4907,13 +4555,6 @@
       fd.append('paper_size', state.paperSize);
       fd.append('pre_cropped', state.croppedBlob ? '1' : '0');
 
-      // Convocation background
-      if (state.template === 'convocation') {
-        fd.append('conv_bg', state.convBg || 'dark_smoky');
-        if (state.convBgFile) {
-          fd.append('conv_bg_image', state.convBgFile);
-        }
-      }
 
       try {
         const resp = await fetch('/process', { method: 'POST', body: fd, credentials: 'same-origin' });
@@ -4985,13 +4626,6 @@
           photoFd.append('format', state.photoFormat);
           photoFd.append('pre_cropped', state.croppedBlob ? '1' : '0');
 
-          if (state.template === 'convocation') {
-            photoFd.append('conv_bg', state.convBg || 'dark_smoky');
-            if (state.convBgFile) {
-              photoFd.append('conv_bg_image', state.convBgFile);
-            }
-          }
-
           const photoResp = await fetch('/process-photo', {
             method: 'POST', body: photoFd, credentials: 'same-origin'
           });
@@ -5060,13 +4694,6 @@
         photoFd.append('outfit', skipOutfit ? 'none' : (state.outfit || 'none'));
         photoFd.append('format', state.photoFormat);
         photoFd.append('pre_cropped', state.croppedBlob ? '1' : '0');
-
-        if (state.template === 'convocation') {
-          photoFd.append('conv_bg', state.convBg || 'dark_smoky');
-          if (state.convBgFile) {
-            photoFd.append('conv_bg_image', state.convBgFile);
-          }
-        }
 
         const photoResp = await fetch('/process-photo', {
           method: 'POST', body: photoFd, credentials: 'same-origin'
