@@ -40,7 +40,7 @@
             {"id": "5", "name": "remove_bg_api_key", "value": "={{ $('Webhook Trigger').item.json.body.remove_bg_api_key }}", "type": "string"},
             {"id": "6", "name": "action", "value": "={{ $('Webhook Trigger').item.json.body.action || 'bg_remove' }}", "type": "string"},
             {"id": "7", "name": "prompt", "value": "={{ $('Webhook Trigger').item.json.body.prompt || '' }}", "type": "string"},
-            {"id": "8", "name": "gemini_api_key", "value": "={{ $('Webhook Trigger').item.json.body.gemini_api_key || '' }}", "type": "string"},
+            {"id": "8", "name": "openai_api_key", "value": "={{ $('Webhook Trigger').item.json.body.openai_api_key || '' }}", "type": "string"},
             {"id": "9", "name": "outfit_type", "value": "={{ $('Webhook Trigger').item.json.body.outfit_type || '' }}", "type": "string"},
             {"id": "10", "name": "cloudinary_cloud_name", "value": "={{ $('Webhook Trigger').item.json.body.cloudinary_cloud_name || '' }}", "type": "string"},
             {"id": "11", "name": "gown_reference_url", "value": "={{ $('Webhook Trigger').item.json.body.gown_reference_url || '' }}", "type": "string"}
@@ -176,46 +176,48 @@
     },
     {
       "parameters": {
-        "jsCode": "// Download user photo + gown reference, build Gemini multi-image request\nconst userBuffer = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst userBase64 = userBuffer.toString('base64');\nconst userMime = $input.first().binary.data.mimeType || 'image/jpeg';\n\nconst prompt = $('Parse Input').item.json.prompt;\nconst geminiKey = $('Parse Input').item.json.gemini_api_key;\nconst jobId = $('Parse Input').item.json.job_id;\nconst gownRefUrl = $('Parse Input').item.json.gown_reference_url || '';\n\n// Build parts array\nconst parts = [];\n\n// Add user photo as Image 1\nparts.push({\n  inlineData: { mimeType: userMime, data: userBase64 }\n});\nparts.push({ text: 'Image 1 above is the person whose face must be preserved exactly.' });\n\n// Try to download and add gown reference as Image 2\nif (gownRefUrl) {\n  try {\n    const refResponse = await this.helpers.httpRequest({\n      method: 'GET',\n      url: gownRefUrl,\n      encoding: 'arraybuffer',\n      returnFullResponse: true,\n    });\n    const refBuffer = Buffer.from(refResponse.body);\n    const refBase64 = refBuffer.toString('base64');\n    const refMime = refResponse.headers['content-type'] || 'image/png';\n    parts.push({\n      inlineData: { mimeType: refMime, data: refBase64 }\n    });\n    parts.push({ text: 'Image 2 above is the EXACT reference outfit. The person in Image 1 must wear THIS EXACT outfit with the same colors, cap, gown, stole, and style. Copy the outfit pixel-perfectly.' });\n  } catch (e) {\n    // If reference download fails, just use text prompt\n    parts.push({ text: 'Reference gown image could not be loaded.' });\n  }\n}\n\n// Add the detailed prompt\nparts.push({ text: prompt });\n\nconst geminiPayload = {\n  contents: [{ parts: parts }],\n  generationConfig: {\n    responseModalities: ['TEXT', 'IMAGE']\n  }\n};\n\nreturn [{\n  json: {\n    gemini_payload: JSON.stringify(geminiPayload),\n    gemini_api_key: geminiKey,\n    job_id: jobId\n  }\n}];"
-      },
-      "id": "prepare-gemini",
-      "name": "Prepare Gemini Request",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [1540, 160]
-    },
-    {
-      "parameters": {
         "method": "POST",
-        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key={{ $json.gemini_api_key }}",
+        "url": "https://api.openai.com/v1/images/edits",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Parse Input').item.json.openai_api_key }}"
+            }
           ]
         },
         "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ $json.gemini_payload }}",
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "parameterType": "formBinaryData", "name": "image", "inputDataFieldName": "data" },
+            { "name": "model", "value": "gpt-image-1" },
+            { "name": "prompt", "value": "={{ $('Parse Input').item.json.prompt }}" },
+            { "name": "n", "value": "1" },
+            { "name": "size", "value": "1024x1024" },
+            { "name": "response_format", "value": "b64_json" }
+          ]
+        },
         "options": {
           "timeout": 120000
         }
       },
-      "id": "call-gemini",
-      "name": "Call Gemini API",
+      "id": "call-openai",
+      "name": "Call OpenAI Image Edit",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1760, 160]
+      "position": [1540, 160]
     },
     {
       "parameters": {
-        "jsCode": "// Extract the generated image from Gemini response\nconst response = $input.first().json;\n\nlet imageData = null;\nlet mimeType = 'image/png';\n\nif (response.candidates && response.candidates.length > 0) {\n  const parts = response.candidates[0].content.parts;\n  for (const part of parts) {\n    if (part.inlineData && part.inlineData.data) {\n      imageData = part.inlineData.data;\n      mimeType = part.inlineData.mimeType || 'image/png';\n      break;\n    }\n  }\n}\n\nif (!imageData) {\n  throw new Error('Gemini did not return an image');\n}\n\nconst buffer = Buffer.from(imageData, 'base64');\nconst jobId = $('Parse Input').item.json.job_id;\n\nreturn [{\n  json: { job_id: jobId, mime_type: mimeType },\n  binary: {\n    data: {\n      data: buffer.toString('base64'),\n      mimeType: mimeType,\n      fileName: 'outfit_' + jobId + '.png'\n    }\n  }\n}];"
+        "jsCode": "// Extract the generated image from OpenAI response\nconst response = $input.first().json;\n\nlet imageData = null;\n\nif (response.data && response.data.length > 0) {\n  imageData = response.data[0].b64_json;\n}\n\nif (!imageData) {\n  throw new Error('OpenAI did not return an image');\n}\n\nconst buffer = Buffer.from(imageData, 'base64');\nconst jobId = $('Parse Input').item.json.job_id;\n\nreturn [{\n  json: { job_id: jobId, mime_type: 'image/png' },\n  binary: {\n    data: {\n      data: buffer.toString('base64'),\n      mimeType: 'image/png',\n      fileName: 'outfit_' + jobId + '.png'\n    }\n  }\n}];"
       },
-      "id": "extract-gemini-image",
-      "name": "Extract Gemini Image",
+      "id": "extract-openai-image",
+      "name": "Extract OpenAI Image",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1980, 160]
+      "position": [1760, 160]
     },
     {
       "parameters": {
@@ -237,7 +239,7 @@
       "name": "Upload Outfit Result",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [2200, 160]
+      "position": [1980, 160]
     },
     {
       "parameters": {
@@ -258,7 +260,7 @@
       "name": "Callback Outfit Done",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [2420, 160]
+      "position": [2200, 160]
     }
   ],
   "connections": {
@@ -287,15 +289,12 @@
       "main": [[{"node": "Callback BG Done", "type": "main", "index": 0}]]
     },
     "Download User Photo": {
-      "main": [[{"node": "Prepare Gemini Request", "type": "main", "index": 0}]]
+      "main": [[{"node": "Call OpenAI Image Edit", "type": "main", "index": 0}]]
     },
-    "Prepare Gemini Request": {
-      "main": [[{"node": "Call Gemini API", "type": "main", "index": 0}]]
+    "Call OpenAI Image Edit": {
+      "main": [[{"node": "Extract OpenAI Image", "type": "main", "index": 0}]]
     },
-    "Call Gemini API": {
-      "main": [[{"node": "Extract Gemini Image", "type": "main", "index": 0}]]
-    },
-    "Extract Gemini Image": {
+    "Extract OpenAI Image": {
       "main": [[{"node": "Upload Outfit Result", "type": "main", "index": 0}]]
     },
     "Upload Outfit Result": {

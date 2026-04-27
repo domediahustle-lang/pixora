@@ -18,5 +18,5 @@ requests==2.32.4
 python-dotenv
 pillow
 gunicorn
-google-genai
+openai>=1.30.0
 libsql-client==0.3.1

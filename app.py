@@ -870,12 +870,8 @@ def _center_subject_in_passport_frame(
 
 # ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ AI OUTFIT GENERATION (Cloudinary gen_replace + Gemini fallback) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_IMAGE_MODELS = [
-    "gemini-2.5-flash-image",
-    "gemini-3.1-flash-image-preview",
-    "gemini-3-pro-image-preview",
-]
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+OPENAI_IMAGE_MODEL = "gpt-image-1"
 
 # Cloudinary gen_replace uses: from_<what>;to_<replacement>
 OUTFIT_CLOUDINARY = {
@@ -887,13 +883,14 @@ OUTFIT_CLOUDINARY = {
     "convocation_pu": "from_shirt;to_dark navy academic graduation gown with pink and golden yellow V-shaped stole sash on chest over white shirt holding a certificate",
 }
 
-OUTFIT_GEMINI_PROMPTS = {
-    "shirt": "Replace the clothing/shirt visible on this person with a professional white formal dress shirt with a clean collar and natural fabric folds. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area below the chin.",
-    "blazer": "Replace the clothing visible on this person with a professional dark navy blazer jacket over a white dress shirt with a clean collar. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area below the chin.",
-    "suit": "Replace the clothing visible on this person with a professional dark formal business suit jacket with a white dress shirt and a dark silk tie, with a symmetrical collar. Keep the face, hair, skin tone, and background completely unchanged. Only modify the clothing area.",
-    "convocation": "Transform this person into a university graduation convocation photo. Place a square mortarboard graduation cap ON TOP of the person's head with a yellow tassel hanging from it. Replace all clothing with a dark navy/black academic graduation gown. Add a colored V-shaped stole/sash draped over the shoulders. Show the person holding a certificate/diploma in both hands in front of them. CRITICAL: Do NOT change the person's face, eyes, nose, mouth, skin tone, or facial features in any way. The face must remain 100% identical to the original.",
-    "convocation_tu": "IMPORTANT: You must follow these instructions EXACTLY with NO creative interpretation. Transform ONLY the clothing of this person into a Tribhuvan University (TU) graduation outfit. The output MUST contain ALL of these elements: 1) A DARK NAVY BLUE square mortarboard graduation cap placed ON TOP of the head with a GOLD/YELLOW tassel hanging from the left side. 2) A DARK NAVY BLUE full-length academic graduation gown covering the entire body from shoulders down. The gown must be DARK NAVY BLUE (not black, not white, not grey). 3) Underneath the gown, a WHITE dress shirt with a STRIPED TIE visible at the collar. 4) A V-shaped academic stole/sash draped symmetrically over both shoulders. The stole has THREE chevron stripes: GOLD/YELLOW outer stripe, DARK NAVY BLUE middle stripe, and GOLD/YELLOW inner stripe. 5) The person holding a rolled diploma/certificate tied with a ribbon in both hands in front of them. ABSOLUTE REQUIREMENTS: The face, eyes, nose, mouth, hair, skin tone, and facial expression must remain 100% IDENTICAL to the original photo. Do NOT alter any facial features. The background should be a neutral dark grey studio backdrop. Generate the EXACT same outfit every time with NO variation in colors or style.",
-    "convocation_pu": "IMPORTANT: You must follow these instructions EXACTLY with NO creative interpretation. Transform ONLY the clothing of this person into a Pokhara University (PU) graduation outfit. The output MUST contain ALL of these elements: 1) A BLACK square mortarboard graduation cap placed ON TOP of the head with a GOLD/YELLOW tassel hanging from the left side. 2) A DARK BLACK full-length academic graduation gown covering the entire body from shoulders down. The gown must be BLACK (not navy, not white, not grey). 3) Underneath the gown, a WHITE dress shirt visible at the collar. 4) A V-shaped academic stole/sash draped symmetrically over both shoulders. The stole has stripes in MAROON/CRIMSON RED and GOLD/YELLOW colors. 5) The person holding a rolled diploma/certificate tied with a ribbon in both hands in front of them. ABSOLUTE REQUIREMENTS: The face, eyes, nose, mouth, hair, skin tone, and facial expression must remain 100% IDENTICAL to the original photo. Do NOT alter any facial features. The background should be a neutral dark grey studio backdrop. Generate the EXACT same outfit every time with NO variation in colors or style.",
+# OpenAI prompts — kept concise to avoid hallucination
+OUTFIT_OPENAI_PROMPTS = {
+    "shirt": "Replace only the clothing on this person with a professional white formal dress shirt with a clean collar. Keep the face, hair, skin, and background identical.",
+    "blazer": "Replace only the clothing on this person with a dark navy blazer over a white dress shirt. Keep the face, hair, skin, and background identical.",
+    "suit": "Replace only the clothing on this person with a dark formal business suit with a white shirt and dark tie. Keep the face, hair, skin, and background identical.",
+    "convocation": "Replace this person's clothing with a dark navy graduation gown, a gold and blue V-shaped stole over the shoulders, a white shirt with tie underneath, and a square mortarboard graduation cap with yellow tassel on the head. The person should hold a rolled diploma. Keep the face completely unchanged. Use a dark grey studio backdrop.",
+    "convocation_tu": "Replace this person's clothing with a Tribhuvan University graduation outfit: dark navy blue graduation gown, gold-and-blue V-shaped chevron stole draped over both shoulders, white shirt with striped tie underneath, square navy mortarboard cap with gold tassel on head. Person holds a rolled diploma. Keep the face 100% identical. Dark grey studio background.",
+    "convocation_pu": "Replace this person's clothing with a Pokhara University graduation outfit: black graduation gown, maroon-red and gold V-shaped chevron stole draped over both shoulders, white shirt underneath, black square mortarboard cap with gold tassel on head. Person holds a rolled diploma. Keep the face 100% identical. Dark grey studio background.",
 }
 
 
@@ -947,56 +944,60 @@ def _apply_outfit_cloudinary(image_bytes: bytes, outfit_type: str) -> bytes:
         return None  # Signal to try fallback
 
 
-def _apply_outfit_gemini(image_bytes: bytes, outfit_type: str) -> bytes:
+def _apply_outfit_openai(image_bytes: bytes, outfit_type: str) -> bytes:
     """
-    FALLBACK: Uses Google Gemini image editing. Tries multiple models.
+    FALLBACK: Uses OpenAI gpt-image-1 to edit the photo with outfit changes.
     """
-    if outfit_type not in OUTFIT_GEMINI_PROMPTS:
+    if outfit_type not in OUTFIT_OPENAI_PROMPTS:
         return image_bytes
 
-    api_key = GEMINI_API_KEY
+    api_key = OPENAI_API_KEY
     if not api_key:
+        print("[outfit] OPENAI_API_KEY not set -- skipping.", flush=True)
         return image_bytes
 
-    prompt = OUTFIT_GEMINI_PROMPTS[outfit_type]
+    prompt = OUTFIT_OPENAI_PROMPTS[outfit_type]
 
     try:
-        from google import genai
-        from google.genai import types
+        # Ensure image is PNG for OpenAI API
+        img = Image.open(BytesIO(image_bytes))
+        png_buf = BytesIO()
+        img.convert("RGB").save(png_buf, format="PNG")
+        png_buf.seek(0)
+        png_bytes = png_buf.getvalue()
 
-        client = genai.Client(api_key=api_key)
+        print(f"[outfit] Calling OpenAI {OPENAI_IMAGE_MODEL} for '{outfit_type}'...", flush=True)
+        t0 = time.time()
 
-        for model_name in GEMINI_IMAGE_MODELS:
-            try:
-                print(f"[outfit] Trying Gemini {model_name}...", flush=True)
-                t0 = time.time()
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=[
-                        types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
-                        prompt + " Return the edited image.",
-                    ],
-                    config=types.GenerateContentConfig(
-                        response_modalities=["IMAGE", "TEXT"],
-                    ),
-                )
-                elapsed = round(time.time() - t0, 1)
+        resp = requests.post(
+            "https://api.openai.com/v1/images/edits",
+            headers={"Authorization": f"Bearer {api_key}"},
+            files={"image": ("photo.png", BytesIO(png_bytes), "image/png")},
+            data={
+                "model": OPENAI_IMAGE_MODEL,
+                "prompt": prompt,
+                "n": "1",
+                "size": "1024x1024",
+                "response_format": "b64_json",
+            },
+            timeout=90,
+        )
+        elapsed = round(time.time() - t0, 1)
 
-                for part in response.candidates[0].content.parts:
-                    if part.inline_data and part.inline_data.data:
-                        print(f"[outfit] Gemini returned {len(part.inline_data.data):,} bytes in {elapsed}s", flush=True)
-                        return part.inline_data.data
+        if resp.status_code == 200:
+            data = resp.json()
+            b64 = data["data"][0]["b64_json"]
+            result_bytes = base64.b64decode(b64)
+            print(f"[outfit] OpenAI success: {len(result_bytes):,} bytes in {elapsed}s", flush=True)
+            return result_bytes
+        else:
+            err_body = resp.text[:300]
+            print(f"[outfit] OpenAI returned {resp.status_code} in {elapsed}s: {err_body}", flush=True)
 
-            except Exception as model_err:
-                if "RESOURCE_EXHAUSTED" in str(model_err):
-                    print(f"[outfit] {model_name} quota exhausted, trying next...", flush=True)
-                    continue
-                else:
-                    print(f"[outfit] {model_name} error: {str(model_err)[:120]}", flush=True)
-                    break
-
+    except requests.exceptions.Timeout:
+        print(f"[outfit] OpenAI request timed out (90s)", flush=True)
     except Exception as e:
-        print(f"[outfit] Gemini failed: {e}", flush=True)
+        print(f"[outfit] OpenAI failed: {e}", flush=True)
 
     return image_bytes
 
@@ -1265,7 +1266,7 @@ def _composite_head_on_gown(image_bytes: bytes, outfit_type: str) -> bytes:
 def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
     """
     Main outfit function.
-    All outfits: Cloudinary gen_replace first (fast, reliable), Gemini fallback.
+    All outfits: Cloudinary gen_replace first (fast, reliable), OpenAI fallback.
     Convocation outfits get a graduation cap overlay applied after the outfit swap.
     """
     if outfit_type not in OUTFIT_CLOUDINARY:
@@ -1276,8 +1277,8 @@ def _apply_outfit(image_bytes: bytes, outfit_type: str) -> bytes:
     # Try Cloudinary gen_replace first (fast, reliable)
     result = _apply_outfit_cloudinary(image_bytes, outfit_type)
     if result is None:
-        print("[outfit] Cloudinary failed, trying Gemini fallback...", flush=True)
-        result = _apply_outfit_gemini(image_bytes, outfit_type)
+        print("[outfit] Cloudinary failed, trying OpenAI fallback...", flush=True)
+        result = _apply_outfit_openai(image_bytes, outfit_type)
 
     # For convocation outfits, overlay the graduation cap
     if is_convocation and result and result != image_bytes:
@@ -1753,10 +1754,10 @@ def log_job(
 
 @app.route("/api/outfit/generate", methods=["POST"])
 def api_outfit_generate():
-    """Upload photo + fire n8n webhook to generate AI gown via Gemini.
+    """Upload photo + fire n8n webhook to generate AI gown via OpenAI.
 
     Called when user clicks a gown card (TU/PU). The n8n workflow
-    receives the image + prompt, calls Gemini API, uploads the result
+    receives the image + prompt, calls OpenAI API, uploads the result
     to Cloudinary, and calls back with the result_url.
     """
     aid = session.get("account_id")
@@ -1770,10 +1771,10 @@ def api_outfit_generate():
     existing_url = request.form.get("image_url", "").strip()
 
     outfit_type = request.form.get("outfit", "").strip()
-    if not outfit_type or outfit_type not in OUTFIT_GEMINI_PROMPTS:
+    if not outfit_type or outfit_type not in OUTFIT_OPENAI_PROMPTS:
         return jsonify({"error": f"Unknown outfit type: {outfit_type}"}), 400
 
-    prompt = OUTFIT_GEMINI_PROMPTS[outfit_type]
+    prompt = OUTFIT_OPENAI_PROMPTS[outfit_type]
     input_url = existing_url
     if file:
         img_bytes = file.read()
@@ -1812,24 +1813,35 @@ def api_outfit_generate():
     host = request.headers.get("X-Forwarded-Host", request.host)
     callback_url = f"{scheme}://{host}/api/outfit/{job_id}/complete"
 
-    # Build the gown reference image URL so Gemini can SEE the exact outfit
+    # Upload gown reference to Cloudinary so n8n can access it (no auth issues)
     gown_image_map = {
-        "convocation_tu": "/static/gown_tu.png",
-        "convocation_pu": "/static/gown_pu.png",
+        "convocation_tu": os.path.join(_STATIC_DIR, "gown_tu.png"),
+        "convocation_pu": os.path.join(_STATIC_DIR, "gown_pu.png"),
     }
-    gown_ref_path = gown_image_map.get(outfit_type, "")
-    gown_reference_url = f"{scheme}://{host}{gown_ref_path}" if gown_ref_path else ""
+    gown_reference_url = ""
+    gown_local_path = gown_image_map.get(outfit_type, "")
+    if gown_local_path and os.path.exists(gown_local_path):
+        try:
+            ref_upload = cloudinary.uploader.upload(
+                gown_local_path, resource_type="image",
+                public_id=f"photopro_ref_{outfit_type}",
+                overwrite=True,
+            )
+            gown_reference_url = ref_upload.get("secure_url", "")
+            print(f"[outfit-gen] Gown ref uploaded: {gown_reference_url[:60]}")
+        except Exception as e:
+            print(f"[outfit-gen] Gown ref upload failed: {e}")
 
     webhook_payload = {
         "action": "outfit",
         "job_id": job_id,
         "image_url": input_url,
         "outfit_type": outfit_type,
-        "prompt": prompt + " Return the edited image.",
+        "prompt": prompt,
         "gown_reference_url": gown_reference_url,
         "callback_url": callback_url,
         "callback_secret": N8N_CALLBACK_SECRET,
-        "gemini_api_key": GEMINI_API_KEY or "",
+        "openai_api_key": OPENAI_API_KEY or "",
         "cloudinary_cloud_name": os.getenv("CLOUDINARY_CLOUD_NAME", ""),
         "cloudinary_upload_preset": "photopro_unsigned",
     }
@@ -2243,7 +2255,7 @@ def api_job_download(job_id):
 
             orig_resp = requests.get(orig_url, timeout=15)
             if orig_resp.status_code == 200:
-                # Apply outfit (Cloudinary or Gemini)
+                # Apply outfit (Cloudinary or OpenAI)
                 outfit_bytes = _apply_outfit(orig_resp.content, outfit)
                 raw_img = Image.open(BytesIO(outfit_bytes))
                 print(f"[n8n-download] Outfit applied, result size: {raw_img.size}", flush=True)
