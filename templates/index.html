@@ -4401,7 +4401,7 @@
         // outfit=none because we already applied it client-side above
         clearInterval(msgTimer);
         clearInterval(progTimer);
-        return doGenerateN8n(photo, finalFile, true); // skipOutfit=true — already handled
+        return doGenerateSync(photo, finalFile, true); // skipOutfit=true — already handled
 
       } catch (err) {
         clearInterval(msgTimer);
