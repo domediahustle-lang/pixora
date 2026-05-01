@@ -33,7 +33,18 @@ def db_health_info() -> dict:
     # Actually try to connect
     if url:
         try:
+            import re as _re
             test_url = url
+            m = _re.match(
+                r"postgresql://postgres:([^@]+)@db\.([a-z0-9]+)\.supabase\.co:5432/postgres",
+                test_url,
+            )
+            if m:
+                password, project_ref = m.group(1), m.group(2)
+                test_url = (
+                    f"postgresql://postgres.{project_ref}:{password}"
+                    f"@aws-0-ap-south-1.pooler.supabase.com:6543/postgres"
+                )
             if "sslmode=" not in test_url:
                 sep = "&" if "?" in test_url else "?"
                 test_url = test_url + sep + "sslmode=require"
@@ -86,6 +97,23 @@ def _db_session():
             "SUPABASE_DATABASE_URL is not set. "
             "Please configure it in your environment variables."
         )
+
+    # Auto-convert direct Supabase URL to pooler URL for serverless
+    # Direct: postgresql://postgres:PASS@db.XXXX.supabase.co:5432/postgres
+    # Pooler: postgresql://postgres.XXXX:PASS@aws-0-ap-south-1.pooler.supabase.com:6543/postgres
+    import re as _re
+    m = _re.match(
+        r"postgresql://postgres:([^@]+)@db\.([a-z0-9]+)\.supabase\.co:5432/postgres",
+        url,
+    )
+    if m:
+        password, project_ref = m.group(1), m.group(2)
+        url = (
+            f"postgresql://postgres.{project_ref}:{password}"
+            f"@aws-0-ap-south-1.pooler.supabase.com:6543/postgres"
+        )
+        print(f"[db] Auto-converted to pooler URL for serverless", flush=True)
+
     # Supabase requires SSL; append sslmode if not already present
     if "sslmode=" not in url:
         sep = "&" if "?" in url else "?"
