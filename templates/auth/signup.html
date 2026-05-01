@@ -3,51 +3,58 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Create account &middot; pro photo</title>
-  <link rel="icon" href="{{ url_for('static', filename='logo.png') }}" type="image/png">
+  <title>Create account &middot; Erys Labs</title>
+  <link rel="icon" href="https://www.eryslabs.com/favicon.ico" type="image/x-icon">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
     body{
-      font-family:'DM Sans',system-ui,sans-serif;
+      font-family:'Montserrat',system-ui,sans-serif;
       min-height:100vh;display:flex;align-items:center;justify-content:center;
-      background:#faf8f5;color:#1a1a2e;
+      background:#F5F7FA;color:#000;
     }
-    .wrap{width:100%;max-width:400px;padding:0 24px}
-    .brand{display:flex;align-items:center;gap:10px;margin-bottom:36px}
-    .brand img{width:28px;height:28px;border-radius:6px;object-fit:cover}
-    .brand span{font-size:.95rem;font-weight:600;color:#64748b}
-    h1{font-size:1.75rem;font-weight:700;letter-spacing:-.03em;margin-bottom:8px}
+    .wrap{width:100%;max-width:420px;padding:0 24px}
+    .brand{display:flex;align-items:center;gap:12px;margin-bottom:40px}
+    .brand-logo{
+      width:36px;height:36px;border-radius:8px;background:#2563EB;
+      display:flex;align-items:center;justify-content:center;
+      color:#fff;font-size:.7rem;font-weight:700;letter-spacing:.02em;
+    }
+    .brand span{font-size:.95rem;font-weight:600;color:#1D4ED8;letter-spacing:.02em}
+    h1{font-size:1.75rem;font-weight:700;letter-spacing:-.03em;margin-bottom:8px;color:#000}
     .subtitle{font-size:.9rem;color:#64748b;margin-bottom:28px;line-height:1.5}
     .field{margin-bottom:18px}
     .field label{display:block;font-size:.78rem;font-weight:500;color:#64748b;margin-bottom:7px}
     .field input{
-      width:100%;padding:12px 14px;border:1.5px solid #e2e0dc;border-radius:10px;
-      background:#fff;font-size:.95rem;font-family:inherit;color:#1a1a2e;outline:none;
+      width:100%;padding:12px 14px;border:1.5px solid #dde2e8;border-radius:10px;
+      background:#fff;font-size:.95rem;font-family:inherit;color:#000;outline:none;
+      transition:border-color .2s, box-shadow .2s;
     }
-    .field input:focus{border-color:#3730a3}
+    .field input:focus{border-color:#2563EB;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
     .hint{font-size:.78rem;color:#94a3b8;margin-top:6px}
     .error-msg{
       background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;
       padding:10px 14px;border-radius:8px;font-size:.85rem;margin-bottom:18px;
     }
     .btn{
-      width:100%;padding:13px;border:none;border-radius:10px;background:#3730a3;color:#fff;
+      width:100%;padding:13px;border:none;border-radius:10px;background:#2563EB;color:#fff;
       font-size:.95rem;font-weight:600;font-family:inherit;cursor:pointer;margin-top:6px;
+      transition:background .2s, transform .1s;
     }
-    .btn:hover{background:#312e81}
+    .btn:hover{background:#1D4ED8}
+    .btn:active{transform:scale(.985)}
     .sub-link{text-align:center;margin-top:22px;font-size:.88rem;color:#64748b}
-    .sub-link a{color:#3730a3;font-weight:500;text-decoration:none}
+    .sub-link a{color:#2563EB;font-weight:500;text-decoration:none}
     .sub-link a:hover{text-decoration:underline}
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="brand">
-      <img src="{{ url_for('static', filename='logo.png') }}" alt=""/>
-      <span>pro photo</span>
+      <div class="brand-logo">ΣL</div>
+      <span>Erys Labs</span>
     </div>
     <h1>Create account</h1>
     <p class="subtitle">Password must be at least 8 characters.</p>
