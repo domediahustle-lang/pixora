@@ -4368,22 +4368,40 @@
               progress = 30;
 
               // Step 2: Browser fetches the gen_replace result directly from Cloudinary
+              // Cloudinary may return 420/423 while AI is still processing — retry with delay
               try {
-                const outfitResp = await fetch(transformed_url);
-                if (outfitResp.ok) {
-                  const outfitBlob = await outfitResp.blob();
-                  if (outfitBlob.size > 1000) {
-                    finalFile = new File([outfitBlob], 'outfit.png', { type: 'image/png' });
-                    console.log(`[outfit] Got outfit-swapped image: ${outfitBlob.size} bytes`);
-                    $('processingMsg').textContent = 'Outfit applied! Removing background…';
-                    progress = 55;
+                let outfitBlob = null;
+                const MAX_RETRIES = 6;
+                for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+                  console.log(`[outfit] Fetch attempt ${attempt}/${MAX_RETRIES}...`);
+                  const outfitResp = await fetch(transformed_url);
+                  if (outfitResp.ok) {
+                    const blob = await outfitResp.blob();
+                    if (blob.size > 1000) {
+                      outfitBlob = blob;
+                      break;
+                    } else {
+                      console.warn('[outfit] Cloudinary returned tiny image, retrying...');
+                    }
+                  } else if (outfitResp.status === 420 || outfitResp.status === 423 || outfitResp.status === 404) {
+                    console.log(`[outfit] Cloudinary returned ${outfitResp.status} (still processing), waiting 3s...`);
+                    $('processingMsg').textContent = `AI is changing outfit… (attempt ${attempt}/${MAX_RETRIES})`;
                   } else {
-                    console.warn('[outfit] Cloudinary returned tiny image, using original');
-                    showToast('Outfit swap returned empty result, using original photo.', 'info');
+                    console.warn('[outfit] Cloudinary fetch failed:', outfitResp.status);
+                    break; // Don't retry on other errors
                   }
+                  if (attempt < MAX_RETRIES) {
+                    await new Promise(r => setTimeout(r, 3000));
+                  }
+                }
+                if (outfitBlob) {
+                  finalFile = new File([outfitBlob], 'outfit.png', { type: 'image/png' });
+                  console.log(`[outfit] Got outfit-swapped image: ${outfitBlob.size} bytes`);
+                  $('processingMsg').textContent = 'Outfit applied! Removing background…';
+                  progress = 55;
                 } else {
-                  console.warn('[outfit] Cloudinary fetch failed:', outfitResp.status);
-                  showToast('Outfit swap failed, processing with original photo.', 'info');
+                  console.warn('[outfit] All retries exhausted, using original');
+                  showToast('Outfit swap timed out, processing with original photo.', 'info');
                 }
               } catch (fetchErr) {
                 console.warn('[outfit] Browser fetch error:', fetchErr);
