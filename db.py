@@ -24,11 +24,25 @@ def use_supabase() -> bool:
 
 def db_health_info() -> dict:
     url = _database_url()
-    return {
+    info = {
         "on_vercel": IS_VERCEL,
         "supabase_url_set": bool(url),
         "using_supabase": use_supabase(),
+        "url_preview": url[:50] + "..." if url and len(url) > 50 else url,
     }
+    # Actually try to connect
+    if url:
+        try:
+            test_url = url
+            if "sslmode=" not in test_url:
+                sep = "&" if "?" in test_url else "?"
+                test_url = test_url + sep + "sslmode=require"
+            conn = psycopg2.connect(test_url, connect_timeout=10)
+            conn.close()
+            info["connection"] = "OK"
+        except Exception as e:
+            info["connection"] = f"FAILED: {e}"
+    return info
 
 
 class PostgresBackend:
