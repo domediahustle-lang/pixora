@@ -33,7 +33,7 @@ import os
 import uuid
 import base64
 
-from db import get_db, use_turso, IS_VERCEL, db_health_info
+from db import get_db, use_supabase, db_health_info
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", "dev-fallback-key-change-me")
@@ -125,7 +125,7 @@ def require_login_and_touch_account():
     try:
         with get_db() as db:
             db.execute(
-                "UPDATE accounts SET last_active = CURRENT_TIMESTAMP WHERE id = ?",
+                "UPDATE accounts SET last_active = CURRENT_TIMESTAMP WHERE id = %s",
                 (aid,),
             )
             db.commit()
@@ -150,7 +150,7 @@ def auth_login():
             try:
                 with get_db() as db:
                     row = db.fetchone(
-                        "SELECT id, password_hash FROM accounts WHERE email = ?",
+                        "SELECT id, password_hash FROM accounts WHERE email = %s",
                         (email,),
                     )
             except Exception:
@@ -184,19 +184,19 @@ def auth_signup():
             try:
                 with get_db() as db:
                     exists = db.fetchone(
-                        "SELECT id FROM accounts WHERE email = ?", (email,)
+                        "SELECT id FROM accounts WHERE email = %s", (email,)
                     )
                     if exists:
                         error = "An account with this email already exists."
                     else:
                         ph = generate_password_hash(password)
                         db.execute(
-                            "INSERT INTO accounts (email, password_hash) VALUES (?, ?)",
+                            "INSERT INTO accounts (email, password_hash) VALUES (%s, %s)",
                             (email, ph),
                         )
                         db.commit()
                         row = db.fetchone(
-                            "SELECT id FROM accounts WHERE email = ?", (email,)
+                            "SELECT id FROM accounts WHERE email = %s", (email,)
                         )
                         if row:
                             session["account_id"] = row["id"]
@@ -254,7 +254,7 @@ def admin_logout():
 def admin_dashboard():
     return render_template(
         "admin.html",
-        db_warning=IS_VERCEL and not use_turso(),
+        db_warning=False,
     )
 
 
@@ -327,7 +327,7 @@ def admin_stats():
                 }
                 for r in users_list
             ],
-            "use_turso": use_turso(),
+            "use_supabase": use_supabase(),
         }
     )
 
@@ -340,7 +340,7 @@ def admin_account_jobs(account_id):
             """
             SELECT id, image_count, total_copies, status, error_message,
                    created_at, processing_time_ms
-            FROM jobs WHERE account_id = ? ORDER BY created_at DESC LIMIT 100
+            FROM jobs WHERE account_id = %s ORDER BY created_at DESC LIMIT 100
             """,
             (account_id,),
         )
@@ -728,17 +728,20 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_IMAGE_MODEL = "gpt-image-1"
 
 # Cloudinary gen_replace uses: from_<what>;to_<replacement>
+# NOTE: Use "from_clothing" (not "from_shirt") so it works regardless of what
+# the person is currently wearing. Be extremely specific about colors to avoid
+# the AI generating random colors (e.g., red shirt instead of white).
 OUTFIT_CLOUDINARY = {
-    "shirt": "from_shirt;to_professional white formal dress shirt with clean collar natural fabric folds",
-    "blazer": "from_shirt;to_dark navy blazer jacket over white dress shirt with clean collar",
-    "suit": "from_shirt;to_dark formal business suit jacket with white dress shirt and dark silk tie symmetrical collar",
+    "shirt": "from_clothing;to_plain pure white formal dress shirt with crisp white collar and white buttons, color must be white only, no patterns no stripes",
+    "blazer": "from_clothing;to_dark charcoal black blazer jacket over plain white dress shirt with white collar, blazer color must be dark black or charcoal only",
+    "suit": "from_clothing;to_dark black formal business suit jacket with plain white dress shirt and solid dark black necktie, suit must be dark black or charcoal, shirt must be white",
 }
 
-# OpenAI prompts — kept concise to avoid hallucination
+# OpenAI prompts — very explicit about colors to ensure consistency across generations
 OUTFIT_OPENAI_PROMPTS = {
-    "shirt": "Replace only the clothing on this person with a professional white formal dress shirt with a clean collar. Keep the face, hair, skin, and background identical.",
-    "blazer": "Replace only the clothing on this person with a dark navy blazer over a white dress shirt. Keep the face, hair, skin, and background identical.",
-    "suit": "Replace only the clothing on this person with a dark formal business suit with a white shirt and dark tie. Keep the face, hair, skin, and background identical.",
+    "shirt": "Replace ONLY the clothing on this person with a plain pure WHITE formal dress shirt with a clean white collar. The shirt MUST be white — not cream, not off-white, not any other color. Keep the face, hair, skin tone, and background completely identical. Do not alter anything except the clothing.",
+    "blazer": "Replace ONLY the clothing on this person with a dark charcoal/black blazer jacket over a plain white dress shirt. The blazer MUST be dark black or charcoal. The shirt underneath MUST be white. Keep the face, hair, skin tone, and background completely identical. Do not alter anything except the clothing.",
+    "suit": "Replace ONLY the clothing on this person with a dark black formal business suit with a plain white dress shirt and a solid dark necktie. The suit MUST be dark black or charcoal. The shirt MUST be white. The tie MUST be dark. Keep the face, hair, skin tone, and background completely identical. Do not alter anything except the clothing.",
 }
 
 
@@ -1148,7 +1151,7 @@ def log_job(
                 INSERT INTO jobs (
                     user_session_id, account_id, image_count, total_copies,
                     status, error_message, processing_time_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     sid_key,
@@ -1225,7 +1228,7 @@ def api_outfit_generate():
     try:
         with get_db() as db:
             db.execute(
-                "INSERT INTO n8n_jobs (id, account_id, status, input_url, outfit, template, frame_w, frame_h, copies, paper_size) VALUES (?, ?, 'pending', ?, ?, 'outfit_preview', 600, 750, 1, '4x6')",
+                "INSERT INTO n8n_jobs (id, account_id, status, input_url, outfit, template, frame_w, frame_h, copies, paper_size) VALUES (%s, %s, 'pending', %s, %s, 'outfit_preview', 600, 750, 1, '4x6')",
                 (job_id, aid, input_url, outfit_type),
             )
             db.commit()
@@ -1256,7 +1259,7 @@ def api_outfit_generate():
         print(f"[outfit-gen] Webhook fired -> {n8n_resp.status_code}")
         if n8n_resp.status_code not in (200, 201, 202):
             with get_db() as db:
-                db.execute("UPDATE n8n_jobs SET status='error', error_message=? WHERE id=?",
+                db.execute("UPDATE n8n_jobs SET status='error', error_message=%s WHERE id=%s",
                     (f"n8n webhook returned {n8n_resp.status_code}", job_id))
                 db.commit()
             return jsonify({"error": "Processing service unavailable"}), 503
@@ -1265,13 +1268,13 @@ def api_outfit_generate():
     except Exception as e:
         print(f"[outfit-gen] Webhook failed: {e}")
         with get_db() as db:
-            db.execute("UPDATE n8n_jobs SET status='error', error_message=? WHERE id=?", (str(e), job_id))
+            db.execute("UPDATE n8n_jobs SET status='error', error_message=%s WHERE id=%s", (str(e), job_id))
             db.commit()
         return jsonify({"error": "Could not reach processing service"}), 503
 
     try:
         with get_db() as db:
-            db.execute("UPDATE n8n_jobs SET status='processing' WHERE id=? AND status='pending'", (job_id,))
+            db.execute("UPDATE n8n_jobs SET status='processing' WHERE id=%s AND status='pending'", (job_id,))
             db.commit()
     except Exception:
         pass
@@ -1289,7 +1292,7 @@ def api_outfit_status(job_id):
     try:
         with get_db() as db:
             row = db.fetchone(
-                "SELECT status, result_url, error_message FROM n8n_jobs WHERE id=? AND account_id=?",
+                "SELECT status, result_url, error_message FROM n8n_jobs WHERE id=%s AND account_id=%s",
                 (job_id, aid))
     except Exception:
         return jsonify({"error": "Database error"}), 500
@@ -1315,7 +1318,7 @@ def api_outfit_complete(job_id):
         return jsonify({"error": "result_url required for done status"}), 400
     try:
         with get_db() as db:
-            db.execute("UPDATE n8n_jobs SET status=?, result_url=?, error_message=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            db.execute("UPDATE n8n_jobs SET status=%s, result_url=%s, error_message=%s, updated_at=CURRENT_TIMESTAMP WHERE id=%s",
                 (status, result_url, error_message, job_id))
             db.commit()
     except Exception as e:
@@ -1449,7 +1452,7 @@ def api_job_create():
                    (id, account_id, status, input_url, outfit,
                     bg_r, bg_g, bg_b, template, frame_w, frame_h,
                     pre_cropped, copies, paper_size, spacing, border_px)
-                   VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (%s, %s, 'pending', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (job_id, aid, input_url, outfit,
                  bg_r, bg_g, bg_b, template, frame_w, frame_h,
                  1 if pre_cropped else 0, copies, paper_size, spacing, border),
@@ -1494,7 +1497,7 @@ def api_job_create():
             # Update job status to error
             with get_db() as db:
                 db.execute(
-                    "UPDATE n8n_jobs SET status='error', error_message=? WHERE id=?",
+                    "UPDATE n8n_jobs SET status='error', error_message=%s WHERE id=%s",
                     (f"n8n webhook returned {n8n_resp.status_code}", job_id),
                 )
                 db.commit()
@@ -1506,7 +1509,7 @@ def api_job_create():
         print(f"[n8n] Webhook failed: {e}")
         with get_db() as db:
             db.execute(
-                "UPDATE n8n_jobs SET status='error', error_message=? WHERE id=?",
+                "UPDATE n8n_jobs SET status='error', error_message=%s WHERE id=%s",
                 (str(e), job_id),
             )
             db.commit()
@@ -1516,7 +1519,7 @@ def api_job_create():
     try:
         with get_db() as db:
             db.execute(
-                "UPDATE n8n_jobs SET status='processing' WHERE id=? AND status='pending'",
+                "UPDATE n8n_jobs SET status='processing' WHERE id=%s AND status='pending'",
                 (job_id,),
             )
             db.commit()
@@ -1537,7 +1540,7 @@ def api_job_status(job_id):
     try:
         with get_db() as db:
             row = db.fetchone(
-                "SELECT status, result_url, error_message FROM n8n_jobs WHERE id=? AND account_id=?",
+                "SELECT status, result_url, error_message FROM n8n_jobs WHERE id=%s AND account_id=%s",
                 (job_id, aid),
             )
     except Exception:
@@ -1580,9 +1583,9 @@ def api_job_complete(job_id):
         with get_db() as db:
             db.execute(
                 """UPDATE n8n_jobs
-                   SET status=?, result_url=?, error_message=?,
+                   SET status=%s, result_url=%s, error_message=%s,
                        updated_at=CURRENT_TIMESTAMP
-                   WHERE id=?""",
+                   WHERE id=%s""",
                 (status, result_url, error_message, job_id),
             )
             db.commit()
@@ -1610,7 +1613,7 @@ def api_job_download(job_id):
                 """SELECT status, result_url, input_url, outfit, copies, paper_size,
                           spacing, border_px, template, frame_w, frame_h,
                           bg_r, bg_g, bg_b
-                   FROM n8n_jobs WHERE id=? AND account_id=?""",
+                   FROM n8n_jobs WHERE id=%s AND account_id=%s""",
                 (job_id, aid),
             )
     except Exception:
@@ -2041,7 +2044,7 @@ def config_status():
     return jsonify({
         "remove_bg": bool(REMOVE_BG_API_KEY),
         "cloudinary": bool(os.getenv("CLOUDINARY_API_KEY")),
-        "db": use_turso(),
+        "db": use_supabase(),
         "n8n_enabled": N8N_ENABLED
     })
 

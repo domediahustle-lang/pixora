@@ -1,122 +1,62 @@
-"""SQLite (local) or Turso LibSQL (production) database access."""
+"""Supabase PostgreSQL database access (replaces SQLite/Turso)."""
 from __future__ import annotations
 
 import os
-import sqlite3
 import threading
-import urllib.parse
 from contextlib import contextmanager
 from typing import Any, List, Optional, Sequence
 
-try:
-    import libsql_client
-except ImportError:
-    libsql_client = None  # type: ignore
+import psycopg2
+import psycopg2.extras
 
 IS_VERCEL = os.getenv("VERCEL", "").strip() != ""
 
 
-def _turso_prefer_http_transport() -> bool:
-    """HTTP (stateless) avoids WebSocket/Hrana issues on some serverless runtimes."""
-    v = os.getenv("TURSO_USE_HTTP", "").strip().lower()
-    if v in ("0", "false", "no"):
-        return False
-    if v in ("1", "true", "yes"):
-        return True
-    return IS_VERCEL
+def _database_url() -> str:
+    """Return the Supabase PostgreSQL connection string."""
+    return os.getenv("SUPABASE_DATABASE_URL", "").strip()
 
 
-def _turso_connection_url() -> str:
-    """Turso dashboard often shows libsql://…; on Vercel we use https://… (SQL over HTTP)."""
-    raw = os.getenv("TURSO_DATABASE_URL", "").strip()
-    if not raw or not _turso_prefer_http_transport():
-        return raw
-    parsed = urllib.parse.urlparse(raw)
-    if parsed.scheme != "libsql":
-        return raw
-    return urllib.parse.urlunparse(
-        ("https", parsed.netloc, parsed.path or "", "", "", "")
-    )
-
-
-def use_turso() -> bool:
-    """True when Turso env is set and the libsql client is available (read at call time)."""
-    return bool(
-        os.getenv("TURSO_DATABASE_URL", "").strip()
-        and os.getenv("TURSO_AUTH_TOKEN", "").strip()
-        and libsql_client is not None
-    )
-
-
-def _sqlite_db_path() -> str:
-    u = os.getenv("TURSO_DATABASE_URL", "").strip()
-    t = os.getenv("TURSO_AUTH_TOKEN", "").strip()
-    if IS_VERCEL and not (u and t):
-        return "/tmp/instantphotos.db"
-    return os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "instantphotos.db"
-    )
+def use_supabase() -> bool:
+    """True when a Supabase database URL is configured."""
+    return bool(_database_url())
 
 
 def db_health_info() -> dict:
-    raw_url = os.getenv("TURSO_DATABASE_URL", "").strip()
-    via_https = bool(
-        raw_url.startswith("libsql://") and _turso_connection_url().startswith("https://")
-    )
+    url = _database_url()
     return {
         "on_vercel": IS_VERCEL,
-        "turso_url_set": bool(raw_url),
-        "turso_token_set": bool(os.getenv("TURSO_AUTH_TOKEN", "").strip()),
-        "libsql_imported": libsql_client is not None,
-        "using_turso": use_turso(),
-        "turso_libsql_rewritten_to_https": via_https,
+        "supabase_url_set": bool(url),
+        "using_supabase": use_supabase(),
     }
 
 
-class SqliteBackend:
-    def __init__(self, conn: sqlite3.Connection):
+class PostgresBackend:
+    """Thin wrapper matching the old SqliteBackend / TursoBackend interface."""
+
+    def __init__(self, conn):
         self._conn = conn
 
     def fetchone(
         self, sql: str, params: Optional[Sequence[Any]] = None
-    ) -> Optional[sqlite3.Row]:
-        return self._conn.execute(sql, params or ()).fetchone()
+    ) -> Optional[Any]:
+        with self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(sql, params or ())
+            return cur.fetchone()
 
     def fetchall(
         self, sql: str, params: Optional[Sequence[Any]] = None
-    ) -> List[sqlite3.Row]:
-        return self._conn.execute(sql, params or ()).fetchall()
+    ) -> List[Any]:
+        with self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(sql, params or ())
+            return cur.fetchall()
 
     def execute(self, sql: str, params: Optional[Sequence[Any]] = None) -> None:
-        self._conn.execute(sql, params or ())
+        with self._conn.cursor() as cur:
+            cur.execute(sql, params or ())
 
     def commit(self) -> None:
         self._conn.commit()
-
-
-class TursoBackend:
-    def __init__(self, client: Any):
-        self._client = client
-
-    @staticmethod
-    def _args(params: Optional[Sequence[Any]]) -> Optional[List[Any]]:
-        if params is None:
-            return None
-        return list(params)
-
-    def fetchone(self, sql: str, params: Optional[Sequence[Any]] = None) -> Any:
-        rs = self._client.execute(sql, self._args(params))
-        return rs.rows[0] if rs.rows else None
-
-    def fetchall(self, sql: str, params: Optional[Sequence[Any]] = None) -> List[Any]:
-        rs = self._client.execute(sql, self._args(params))
-        return list(rs.rows)
-
-    def execute(self, sql: str, params: Optional[Sequence[Any]] = None) -> None:
-        self._client.execute(sql, self._args(params))
-
-    def commit(self) -> None:
-        pass
 
 
 _schema_lock = threading.Lock()
@@ -125,35 +65,25 @@ _schema_ready = False
 
 @contextmanager
 def _db_session():
-    """One DB connection; used by init_db and get_db (avoids recursion)."""
-    if use_turso():
-        url = _turso_connection_url()
-        token = os.getenv("TURSO_AUTH_TOKEN", "").strip()
-        client = libsql_client.create_client_sync(  # type: ignore
-            url, auth_token=token
+    """One DB connection; used by init_db and get_db."""
+    url = _database_url()
+    if not url:
+        raise RuntimeError(
+            "SUPABASE_DATABASE_URL is not set. "
+            "Please configure it in your environment variables."
         )
-        try:
-            yield TursoBackend(client)
-        finally:
-            client.close()
-    else:
-        conn = sqlite3.connect(
-            _sqlite_db_path(),
-            check_same_thread=False,
-        )
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        try:
-            yield SqliteBackend(conn)
-        finally:
-            conn.close()
+    conn = psycopg2.connect(url)
+    try:
+        yield PostgresBackend(conn)
+    finally:
+        conn.close()
 
 
 def init_db() -> None:
     statements = [
         """
         CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             session_id TEXT UNIQUE NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             last_active TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -163,7 +93,7 @@ def init_db() -> None:
         """,
         """
         CREATE TABLE IF NOT EXISTS jobs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             user_session_id TEXT NOT NULL,
             image_count INTEGER DEFAULT 0,
             total_copies INTEGER DEFAULT 0,
@@ -175,7 +105,7 @@ def init_db() -> None:
         """,
         """
         CREATE TABLE IF NOT EXISTS accounts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             email TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -215,14 +145,11 @@ def init_db() -> None:
 
 
 def _table_columns(db, table: str) -> List[str]:
-    rows = db.fetchall(f"PRAGMA table_info({table})")
-    out = []
-    for r in rows:
-        if hasattr(r, "keys"):
-            out.append(r["name"])
-        else:
-            out.append(r[1])
-    return out
+    rows = db.fetchall(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
+        (table,),
+    )
+    return [r["column_name"] for r in rows]
 
 
 def _ensure_column_account_id() -> None:
