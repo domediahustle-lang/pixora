@@ -72,7 +72,15 @@ def _db_session():
             "SUPABASE_DATABASE_URL is not set. "
             "Please configure it in your environment variables."
         )
-    conn = psycopg2.connect(url)
+    # Supabase requires SSL; append sslmode if not already present
+    if "sslmode=" not in url:
+        sep = "&" if "?" in url else "?"
+        url = url + sep + "sslmode=require"
+    try:
+        conn = psycopg2.connect(url, connect_timeout=10)
+    except Exception as e:
+        print(f"[db] Connection failed: {e}", flush=True)
+        raise
     try:
         yield PostgresBackend(conn)
     finally:
