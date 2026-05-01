@@ -124,6 +124,16 @@ def require_login_and_touch_account():
         return redirect(url_for("auth_login", next=request.full_path))
     try:
         with get_db() as db:
+            # Verify account still exists (auto-logout if deleted from Supabase)
+            row = db.fetchone(
+                "SELECT id FROM accounts WHERE id = %s", (aid,)
+            )
+            if not row:
+                session.pop("account_id", None)
+                session.pop("account_email", None)
+                if request.path in ("/process", "/process-photo") and request.method == "POST":
+                    return jsonify({"error": "Unauthorized"}), 401
+                return redirect(url_for("auth_login", next=request.full_path))
             db.execute(
                 "UPDATE accounts SET last_active = CURRENT_TIMESTAMP WHERE id = %s",
                 (aid,),
