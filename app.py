@@ -742,9 +742,9 @@ OPENAI_IMAGE_MODEL = "gpt-image-1"
 # the person is currently wearing. Be extremely specific about colors to avoid
 # the AI generating random colors (e.g., red shirt instead of white).
 OUTFIT_CLOUDINARY = {
-    "shirt": "from_clothing;to_plain pure white formal dress shirt with crisp white collar and white buttons, color must be white only, no patterns no stripes",
-    "blazer": "from_clothing;to_dark charcoal black blazer jacket over plain white dress shirt with white collar, blazer color must be dark black or charcoal only",
-    "suit": "from_clothing;to_dark black formal business suit jacket with plain white dress shirt and solid dark black necktie, suit must be dark black or charcoal, shirt must be white",
+    "shirt": "from_shirt;to_plain white formal dress shirt with white collar and white buttons",
+    "blazer": "from_top;to_dark charcoal black blazer jacket over plain white dress shirt",
+    "suit": "from_top;to_dark black formal business suit jacket with white dress shirt and dark necktie",
 }
 
 # OpenAI prompts — very explicit about colors to ensure consistency across generations

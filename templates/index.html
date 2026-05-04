@@ -4385,11 +4385,13 @@
                     } else {
                       console.warn('[outfit] Cloudinary returned tiny image, retrying...');
                     }
-                  } else if (outfitResp.status === 420 || outfitResp.status === 423 || outfitResp.status === 404) {
-                    console.log(`[outfit] Cloudinary returned ${outfitResp.status} (still processing), waiting ${RETRY_DELAY/1000}s...`);
+                  } else if ([400, 404, 420, 423].includes(outfitResp.status)) {
+                    const errText = await outfitResp.text().catch(() => '');
+                    console.log(`[outfit] Cloudinary returned ${outfitResp.status} (processing), waiting ${RETRY_DELAY/1000}s...`, errText.slice(0, 200));
                     $('processingMsg').textContent = `AI is changing outfit… (attempt ${attempt}/${MAX_RETRIES})`;
                   } else {
-                    console.warn('[outfit] Cloudinary fetch failed:', outfitResp.status);
+                    const errText = await outfitResp.text().catch(() => '');
+                    console.warn('[outfit] Cloudinary fetch failed:', outfitResp.status, errText.slice(0, 300));
                     break; // Don't retry on other errors
                   }
                   if (attempt < MAX_RETRIES) {
