@@ -4328,6 +4328,7 @@
       }, 800);
 
       const hasOutfit = state.outfit && state.outfit !== 'none';
+      let outfitAppliedClientSide = false;
 
       try {
         // ── OUTFIT SWAP (two-step: server prep + browser fetch) ──
@@ -4371,7 +4372,8 @@
               // Cloudinary may return 420/423 while AI is still processing — retry with delay
               try {
                 let outfitBlob = null;
-                const MAX_RETRIES = 6;
+                const MAX_RETRIES = 12;
+                const RETRY_DELAY = 5000; // 5s between retries — gen_replace can take 30-60s
                 for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
                   console.log(`[outfit] Fetch attempt ${attempt}/${MAX_RETRIES}...`);
                   const outfitResp = await fetch(transformed_url);
@@ -4384,14 +4386,14 @@
                       console.warn('[outfit] Cloudinary returned tiny image, retrying...');
                     }
                   } else if (outfitResp.status === 420 || outfitResp.status === 423 || outfitResp.status === 404) {
-                    console.log(`[outfit] Cloudinary returned ${outfitResp.status} (still processing), waiting 3s...`);
+                    console.log(`[outfit] Cloudinary returned ${outfitResp.status} (still processing), waiting ${RETRY_DELAY/1000}s...`);
                     $('processingMsg').textContent = `AI is changing outfit… (attempt ${attempt}/${MAX_RETRIES})`;
                   } else {
                     console.warn('[outfit] Cloudinary fetch failed:', outfitResp.status);
                     break; // Don't retry on other errors
                   }
                   if (attempt < MAX_RETRIES) {
-                    await new Promise(r => setTimeout(r, 3000));
+                    await new Promise(r => setTimeout(r, RETRY_DELAY));
                   }
                 }
                 if (outfitBlob) {
@@ -4399,27 +4401,28 @@
                   console.log(`[outfit] Got outfit-swapped image: ${outfitBlob.size} bytes`);
                   $('processingMsg').textContent = 'Outfit applied! Removing background…';
                   progress = 55;
+                  outfitAppliedClientSide = true;
                 } else {
-                  console.warn('[outfit] All retries exhausted, using original');
-                  showToast('Outfit swap timed out, processing with original photo.', 'info');
+                  console.warn('[outfit] All retries exhausted — backend will handle outfit');
+                  showToast('Browser outfit swap timed out, server will apply it.', 'info');
                 }
               } catch (fetchErr) {
                 console.warn('[outfit] Browser fetch error:', fetchErr);
-                showToast('Outfit swap failed, processing with original photo.', 'info');
+                showToast('Browser outfit swap failed, server will apply it.', 'info');
               }
             }
           } else {
             const prepErr = await prepResp.json().catch(() => ({}));
             console.warn('[outfit] Prep failed:', prepErr.error);
-            showToast('Outfit service unavailable, processing with original photo.', 'info');
+            showToast('Browser outfit unavailable, server will apply it.', 'info');
           }
         }
 
         // ── SEND TO /process (bg removal + PDF generation, ~5s) ──
-        // outfit=none because we already applied it client-side above
+        // Only skip outfit on server if browser already applied it successfully
         clearInterval(msgTimer);
         clearInterval(progTimer);
-        return doGenerateSync(photo, finalFile, true); // skipOutfit=true — already handled
+        return doGenerateSync(photo, finalFile, outfitAppliedClientSide);
 
       } catch (err) {
         clearInterval(msgTimer);
