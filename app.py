@@ -738,13 +738,13 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_IMAGE_MODEL = "gpt-image-1"
 
 # Cloudinary gen_replace uses: from_<what>;to_<replacement>
-# NOTE: Use "from_clothing" (not "from_shirt") so it works regardless of what
-# the person is currently wearing. Be extremely specific about colors to avoid
-# the AI generating random colors (e.g., red shirt instead of white).
+# CRITICAL: Use "from_shirt" (not "from_top") — "from_top" replaces the entire
+# upper body INCLUDING the face.  "from_shirt" targets only the clothing area,
+# preserving the person's face, hair, and identity.
 OUTFIT_CLOUDINARY = {
-    "shirt": "from_shirt;to_plain white formal dress shirt with white collar and white buttons",
-    "blazer": "from_top;to_dark charcoal black blazer jacket over plain white dress shirt",
-    "suit": "from_top;to_dark black formal business suit jacket with white dress shirt and dark necktie",
+    "shirt": "from_shirt;to_white formal dress shirt with collar",
+    "blazer": "from_shirt;to_dark charcoal blazer over white shirt",
+    "suit": "from_shirt;to_black suit with white shirt and dark tie",
 }
 
 # OpenAI prompts — very explicit about colors to ensure consistency across generations
