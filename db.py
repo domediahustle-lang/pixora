@@ -192,6 +192,7 @@ def init_db() -> None:
             db.execute(stmt.strip())
         db.commit()
     _ensure_column_account_id()
+    _ensure_column_google_sub()
 
 
 def _table_columns(db, table: str) -> List[str]:
@@ -207,6 +208,15 @@ def _ensure_column_account_id() -> None:
         cols = _table_columns(db, "jobs")
         if "account_id" not in cols:
             db.execute("ALTER TABLE jobs ADD COLUMN account_id INTEGER")
+            db.commit()
+
+
+def _ensure_column_google_sub() -> None:
+    """Add google_sub column to accounts table for Google OAuth linking."""
+    with _db_session() as db:
+        cols = _table_columns(db, "accounts")
+        if "google_sub" not in cols:
+            db.execute("ALTER TABLE accounts ADD COLUMN google_sub TEXT")
             db.commit()
 
 

@@ -34,9 +34,29 @@ import uuid
 import base64
 
 from db import get_db, use_supabase, db_health_info
+from authlib.integrations.flask_client import OAuth
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY", "dev-fallback-key-change-me")
+
+# ---------------------------------------------------------------------------
+# Google OAuth setup
+# ---------------------------------------------------------------------------
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+
+oauth = OAuth(app)
+if GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET:
+    oauth.register(
+        name="google",
+        client_id=GOOGLE_CLIENT_ID,
+        client_secret=GOOGLE_CLIENT_SECRET,
+        server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+        client_kwargs={"scope": "openid email profile"},
+    )
+    print(f"CONFIG: GOOGLE_CLIENT_ID is present ({GOOGLE_CLIENT_ID[:12]}...)")
+else:
+    print("CONFIG: Google OAuth is NOT configured (missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET)")
 
 
 @app.after_request
@@ -225,6 +245,78 @@ def auth_logout():
     session.pop("account_id", None)
     session.pop("account_email", None)
     return redirect(url_for("auth_login"))
+
+
+# ---------------------------------------------------------------------------
+# Google OAuth routes
+# ---------------------------------------------------------------------------
+
+
+@app.route("/auth/google")
+def auth_google():
+    """Initiate Google OAuth flow."""
+    if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
+        return redirect(url_for("auth_login"))
+    redirect_uri = url_for("auth_google_callback", _external=True)
+    return oauth.google.authorize_redirect(redirect_uri)
+
+
+@app.route("/auth/google/callback")
+def auth_google_callback():
+    """Handle Google OAuth callback — create or link account and log in."""
+    if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
+        return redirect(url_for("auth_login"))
+    try:
+        token = oauth.google.authorize_access_token()
+        user_info = token.get("userinfo")
+        if not user_info:
+            user_info = oauth.google.userinfo()
+    except Exception as exc:
+        app.logger.warning("Google OAuth failed: %s", exc, exc_info=True)
+        return render_template("auth/login.html", error="Google sign-in failed. Please try again.", next="/")
+
+    email = (user_info.get("email") or "").strip().lower()
+    google_sub = user_info.get("sub", "")
+
+    if not email:
+        return render_template("auth/login.html", error="Could not get email from Google.", next="/")
+
+    try:
+        with get_db() as db:
+            # Check if account already exists (by email or google_sub)
+            row = db.fetchone(
+                "SELECT id, email FROM accounts WHERE email = %s OR google_sub = %s",
+                (email, google_sub),
+            )
+            if row:
+                # Existing account — link google_sub if not set, and log in
+                db.execute(
+                    "UPDATE accounts SET google_sub = %s, last_active = CURRENT_TIMESTAMP WHERE id = %s",
+                    (google_sub, row["id"]),
+                )
+                db.commit()
+                session["account_id"] = row["id"]
+                session["account_email"] = row["email"]
+                session.permanent = True
+            else:
+                # New account — create with Google identity (no password)
+                db.execute(
+                    "INSERT INTO accounts (email, password_hash, google_sub) VALUES (%s, %s, %s)",
+                    (email, "__google_oauth__", google_sub),
+                )
+                db.commit()
+                new_row = db.fetchone(
+                    "SELECT id FROM accounts WHERE email = %s", (email,)
+                )
+                if new_row:
+                    session["account_id"] = new_row["id"]
+                    session["account_email"] = email
+                    session.permanent = True
+    except Exception as exc:
+        app.logger.warning("Google OAuth DB error: %s", exc, exc_info=True)
+        return render_template("auth/login.html", error="Could not complete sign-in. Try again.", next="/")
+
+    return redirect(url_for("index"))
 
 
 # ---------------------------------------------------------------------------
