@@ -3700,17 +3700,24 @@
         activeCropper = null;
       }
 
-      const img = $('cropImage');
-
-      // Clear any stale src so the browser treats the new src as a change
-      img.removeAttribute('src');
+      const container = $('cropImgArea');
+      // Replace the img element entirely to avoid any stale browser state
+      const oldImg = $('cropImage');
+      const img = document.createElement('img');
+      img.id = 'cropImage';
+      img.alt = 'Crop preview';
+      img.style.cssText = 'max-width:100%;display:block';
 
       img.onerror = () => {
-        console.error('cropImage failed to load src:', img.src);
+        console.error('cropImage failed to load src:', photo.url);
       };
 
-      // Ensure the image is fully loaded before initializing Cropper to prevent dimension bugs
       img.onload = () => {
+        // Guard: only init CropperJS if the image actually loaded with valid dimensions
+        if (!img.naturalWidth || !img.naturalHeight) {
+          console.error('cropImage loaded but has no dimensions:', img.src);
+          return;
+        }
         const ar = state.frameW / state.frameH;
         activeCropper = new Cropper(img, {
           aspectRatio: ar,
@@ -3733,13 +3740,8 @@
           minCropBoxHeight: 60,
           async ready() {
             zoomToFitImage();
-            // NOTE: Do NOT call _setFullImageCrop() here — it overrides auto-adjust.
-            // Auto-adjust will set the correct biometric crop below.
-
-            // Style ALL cropper layers to show bg color instead of checkerboard
             _updateCropperBgColor();
 
-            // Show status while AI model loads
             const btn = $('autoAdjustBtn');
             if (_faceModelLoading) {
               const origHTML = btn.innerHTML;
@@ -3766,7 +3768,9 @@
         });
       };
 
-      // Set src AFTER handlers are attached and old cropper is destroyed
+      // Swap elements and set the src to trigger load
+      if (oldImg) oldImg.remove();
+      container.appendChild(img);
       img.src = photo.url;
     }
 
