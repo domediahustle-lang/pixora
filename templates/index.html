@@ -3693,12 +3693,24 @@
       const photo = getSelectedPhoto();
       if (!photo) return;
 
+      // Destroy existing cropper FIRST — CropperJS wraps/hides the img element,
+      // so we must unwrap it before setting a new src, otherwise onload won't fire
+      if (activeCropper) {
+        activeCropper.destroy();
+        activeCropper = null;
+      }
+
       const img = $('cropImage');
+
+      // Clear any stale src so the browser treats the new src as a change
+      img.removeAttribute('src');
+
+      img.onerror = () => {
+        console.error('cropImage failed to load src:', img.src);
+      };
 
       // Ensure the image is fully loaded before initializing Cropper to prevent dimension bugs
       img.onload = () => {
-        if (activeCropper) { activeCropper.destroy(); activeCropper = null; }
-
         const ar = state.frameW / state.frameH;
         activeCropper = new Cropper(img, {
           aspectRatio: ar,
@@ -3753,9 +3765,9 @@
           }
         });
       };
+
+      // Set src AFTER handlers are attached and old cropper is destroyed
       img.src = photo.url;
-      // If image is already cached/loaded, trigger onload manually
-      if (img.complete) img.dispatchEvent(new Event('load'));
     }
 
     /* Sync guide overlay with biometric data from _calcPassportCrop.
