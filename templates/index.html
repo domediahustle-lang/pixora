@@ -7,14 +7,14 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <!-- APP VERSION: 2026-04-30-erys -->
-  <title>Erys Labs | AI-First Passport Photos</title>
+  <!-- APP VERSION: 2026-05-08-pixora -->
+  <title>Pixora | AI-First Passport Photos</title>
   <meta name="description"
-    content="Erys Labs — AI-first product lab. Generate professional passport photos instantly with AI-powered background removal and smart cropping." />
-  <meta name="og:title" content="Erys Labs | AI-First Passport Photos" />
-  <meta name="og:description" content="Build AI products. Ship in weeks. Execution beats slides." />
-  <meta name="og:image" content="https://www.eryslabs.com/eryslabslogo.jpeg" />
-  <link rel="icon" href="https://www.eryslabs.com/favicon.ico" type="image/x-icon">
+    content="Pixora — Generate professional passport photos instantly with AI-powered background removal and smart cropping." />
+  <meta name="og:title" content="Pixora | AI-First Passport Photos" />
+  <meta name="og:description" content="AI passport photos in minutes. Fast, secure, print-ready." />
+  <meta name="og:image" content="{{ url_for('static', filename='img/pixora logo.png') }}" />
+  <link rel="icon" href="{{ url_for('static', filename='img/pixora logo.png') }}" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -311,7 +311,7 @@
       transition: width .5s cubic-bezier(.4, 0, .2, 1);
     }
 
-    /* Erys Labs signature diagonal hatching pattern */
+    /* Pixora signature diagonal hatching pattern */
     .erys-hatch {
       background-image: repeating-linear-gradient(-45deg,
           transparent,
@@ -2207,8 +2207,8 @@
 ═══════════════════════════════════════════ -->
   <header class="site-header" id="siteHeader">
     <a href="/" class="logo">
-      <div class="logo-mark">:ry</div>
-      <span class="logo-text">erys<span>labs</span></span>
+      <img src="{{ url_for('static', filename='img/pixora logo.png') }}" alt="Pixora" style="height:32px;border-radius:6px;">
+      <span class="logo-text">Pixora</span>
     </a>
     
     <!-- Central Step Navigation -->
