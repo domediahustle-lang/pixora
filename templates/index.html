@@ -23,6 +23,7 @@
   <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
   <style>
     *,
     *::before,
@@ -2270,7 +2271,7 @@
             </svg>
           </div>
           <p class="drop-title">Drag &amp; drop your photo here</p>
-          <p class="drop-hint">JPG, PNG, WEBP • Up to 10MB</p>
+          <p class="drop-hint">JPG, PNG, WEBP, HEIC • Up to 10MB</p>
           <button class="btn-browse" id="browseBtn" type="button"
             onclick="document.getElementById('imageInput').click();event.stopPropagation();">
             <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2970,15 +2971,52 @@
     dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); addFiles(e.dataTransfer.files); });
     imageInput.addEventListener('change', () => { addFiles(imageInput.files); imageInput.value = ''; });
 
-    function addFiles(files) {
+    function _isHeic(file) {
+      if (file.type && (file.type === 'image/heic' || file.type === 'image/heif')) return true;
+      // Some browsers report empty MIME for HEIC — check extension
+      const name = (file.name || '').toLowerCase();
+      return name.endsWith('.heic') || name.endsWith('.heif');
+    }
+
+    async function addFiles(files) {
+      const STANDARD_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
       let added = 0;
-      Array.from(files).forEach(file => {
-        if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(file.type)) return;
-        const id = state.nextId++;
-        state.photos.push({ id, file, url: URL.createObjectURL(file) });
-        added++;
-      });
-      if (!added) { showToast('Please upload JPG, PNG, or WEBP images.', 'error'); return; }
+      let heicCount = 0;
+
+      for (const file of Array.from(files)) {
+        // Standard image formats — add directly
+        if (STANDARD_TYPES.includes(file.type)) {
+          const id = state.nextId++;
+          state.photos.push({ id, file, url: URL.createObjectURL(file) });
+          added++;
+          continue;
+        }
+
+        // HEIC/HEIF — convert to JPEG
+        if (_isHeic(file)) {
+          heicCount++;
+          if (heicCount === 1) showToast('Converting HEIC photo…', 'info');
+          try {
+            const jpegBlob = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.95 });
+            // heic2any may return a single blob or an array (for multi-image HEIC)
+            const blobs = Array.isArray(jpegBlob) ? jpegBlob : [jpegBlob];
+            for (const b of blobs) {
+              const converted = new File([b], file.name.replace(/\.heic$/i, '.jpg').replace(/\.heif$/i, '.jpg'), { type: 'image/jpeg' });
+              const id = state.nextId++;
+              state.photos.push({ id, file: converted, url: URL.createObjectURL(converted) });
+              added++;
+            }
+          } catch (err) {
+            console.error('HEIC conversion failed:', err);
+            showToast('Could not convert HEIC file. Try converting to JPG first.', 'error');
+          }
+          continue;
+        }
+
+        // Unknown format — skip
+      }
+
+      if (!added) { showToast('Please upload JPG, PNG, WEBP, or HEIC images.', 'error'); return; }
       renderPhotoGrid();
       // Auto-select first if none selected
       if (!state.selectedId && state.photos.length > 0) {
