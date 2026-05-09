@@ -2332,13 +2332,11 @@
             <div class="size-card-dim">5 : 7 ratio</div>
             <div class="size-card-countries">Canada Passport</div>
           </div>
-          <div class="size-card" data-template="convocation" data-w="1200" data-h="1800" data-lbl="10 × 15 cm"
-            id="sizeCard3" data-coming-soon="true">
-            <div class="size-card-flag">🎓</div>
-            <div class="size-card-name">10 × 15 cm</div>
-            <div class="size-card-dim">2 : 3 ratio</div>
-            <div class="size-card-countries">Convocation · Graduation</div>
-            <span class="size-card-badge">Coming Soon</span>
+          <div class="size-card" data-template="custom" data-w="413" data-h="531" data-lbl="Custom" id="sizeCardCustom">
+            <div class="size-card-flag">⚙️</div>
+            <div class="size-card-name">Custom Size</div>
+            <div class="size-card-dim">Any ratio</div>
+            <div class="size-card-countries">Enter your own W × H dimensions</div>
           </div>
           </div>
 
@@ -3128,7 +3126,14 @@
 
       // Size label
       const activeCard = document.querySelector('.size-card.active');
-      $('previewSizeLabel').textContent = activeCard ? activeCard.dataset.lbl : '—';
+      if (activeCard && activeCard.dataset.template === 'custom') {
+        const cw = $('customW').value || '35';
+        const ch = $('customH').value || '45';
+        const cu = $('customUnit').value || 'mm';
+        $('previewSizeLabel').textContent = `${cw} × ${ch} ${cu}`;
+      } else {
+        $('previewSizeLabel').textContent = activeCard ? activeCard.dataset.lbl : '—';
+      }
 
       // BG dot + label
       $('previewBgDot').style.background = `rgb(${state.bgR},${state.bgG},${state.bgB})`;
@@ -3149,7 +3154,9 @@
         const isCustom = card.dataset.template === 'custom';
         $('customSizePanel').classList.toggle('open', isCustom);
 
-        if (!isCustom) {
+        if (isCustom) {
+          updateCustomSize();
+        } else {
           state.template = card.dataset.template;
           state.frameW = parseInt(card.dataset.w);
           state.frameH = parseInt(card.dataset.h);
