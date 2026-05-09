@@ -4,10 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta http-equiv="Pragma" content="no-cache" />
-  <meta http-equiv="Expires" content="0" />
-  <!-- APP VERSION: 2026-05-08-pixora -->
+  <!-- APP VERSION: 2026-05-09-pixora-perf -->
   <title>Pixora | AI-First Passport Photos</title>
   <meta name="description"
     content="Pixora — Generate professional passport photos instantly with AI-powered background removal and smart cropping." />
@@ -17,13 +14,14 @@
   <link rel="icon" href="{{ url_for('static', filename='img/pixora_logo.png') }}" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" as="style">
   <link
     href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
     rel="stylesheet">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js" defer></script>
   <style>
     *,
     *::before,
@@ -2198,9 +2196,7 @@
       }
     }
   </style>
-  <!-- TensorFlow.js + BlazeFace for face detection -->
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.js"></script>
+  <!-- TensorFlow.js + BlazeFace loaded on-demand when face detection is needed -->
 </head>
 
 <body>
@@ -3232,9 +3228,17 @@
       }
       _faceModelLoading = true;
       try {
-        // Scripts loaded via <head> tags — just initialize
+        // Lazy-load TF.js + BlazeFace on first use
+        if (typeof tf === 'undefined') {
+          console.log('[perf] Loading TensorFlow.js on demand...');
+          await _loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js');
+        }
+        if (typeof blazeface === 'undefined') {
+          console.log('[perf] Loading BlazeFace on demand...');
+          await _loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.js');
+        }
         if (typeof tf === 'undefined' || typeof blazeface === 'undefined') {
-          console.warn('TF.js or BlazeFace not loaded from head scripts');
+          console.warn('TF.js or BlazeFace failed to load');
           _faceModel = null;
           _faceModelLoading = false;
           return null;
@@ -4003,9 +4007,9 @@
     /* ── STEP 4: Outfit ── */
     // Outfit sample preview images
     const OUTFIT_SAMPLES = {
-      shirt: '/static/outfit_shirt.png',
-      blazer: '/static/outfit_blazer.png',
-      suit: '/static/outfit_suit.png',    };
+      shirt: '/static/outfit_shirt.webp',
+      blazer: '/static/outfit_blazer.webp',
+      suit: '/static/outfit_suit.webp',    };
 
     document.querySelectorAll('.outfit-card').forEach(card => {
       card.addEventListener('click', () => {
