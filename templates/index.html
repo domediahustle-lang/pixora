@@ -20,7 +20,7 @@
     rel="stylesheet">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/emailjs-com@3/dist/email.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js" defer></script>
   <style>
     *,
@@ -4871,18 +4871,33 @@
       if (!contact || !message) { showToast('Please fill out all fields.', 'error'); return; }
       const btn = this.querySelector('button[type="submit"]');
       btn.disabled = true; btn.textContent = 'Sending…';
-      if (typeof emailjs === 'undefined') {
-        showToast('Feedback unavailable offline.', 'error');
+
+      // Safety timeout — never stay stuck on 'Sending...' for more than 15s
+      const safetyTimer = setTimeout(() => {
+        btn.disabled = false; btn.textContent = 'Send Message';
+        showToast("Request timed out. Please try again.", 'error');
+      }, 15000);
+
+      if (typeof emailjs === 'undefined' || !emailjs.send) {
+        clearTimeout(safetyTimer);
+        showToast('Feedback service unavailable. Please try again later.', 'error');
         btn.disabled = false; btn.textContent = 'Send Message'; return;
       }
+
+      // Re-init emailjs in case it wasn't initialized at page load
+      try { emailjs.init('XJqjmVHK4ISEX0Zam'); } catch (e) { }
+
       emailjs.send('service_aoewzsq', 'template_hbw13lt', {
         contact, message, user_agent: navigator.userAgent, time: new Date().toLocaleString()
       }).then(() => {
+        clearTimeout(safetyTimer);
         showToast('Thanks for your feedback!', 'success');
         $('feedbackModal').classList.remove('open');
         this.reset();
-      }).catch(() => {
-        showToast("Couldn't send. Try again.", 'error');
+      }).catch((err) => {
+        clearTimeout(safetyTimer);
+        console.error('[feedback] EmailJS error:', err);
+        showToast("Couldn't send. Please try again.", 'error');
       }).finally(() => { btn.disabled = false; btn.textContent = 'Send Message'; });
     });
 
