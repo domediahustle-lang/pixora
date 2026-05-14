@@ -3078,6 +3078,16 @@
       state.selectedId = id;
       state.croppedBlob = null;
       state.croppedUrl = null;
+      // Clear any stale processed/outfit images from previous sessions
+      state.processedPhotoUrl = null;
+      state.outfitResultUrl = null;
+      state.photoBlobUrl = null;
+      state.pdfBlobUrl = null;
+      // Reset outfit to 'none' so preview shows the actual uploaded photo
+      state.outfit = 'none';
+      document.querySelectorAll('.outfit-card').forEach((c, i) => c.classList.toggle('active', i === 0));
+      const outfitNote = $('previewOutfitNote');
+      if (outfitNote) outfitNote.style.display = 'none';
       renderPhotoGrid();
       updatePreview();
       // Kick off face-model preload NOW so it's ready by the time user reaches crop step
