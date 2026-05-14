@@ -2899,6 +2899,17 @@
 
       state.currentStep = step;
 
+      // Clear processed photo from preview when navigating away from Download
+      if (step !== 5 && state.processedPhotoUrl) {
+        state.processedPhotoUrl = null;
+      }
+      // Always refresh preview to show the correct image for the current state
+      if (state.selectedId != null) {
+        updatePreview();
+      } else {
+        clearPreview();
+      }
+
       // Step panels
       document.querySelectorAll('.step-panel').forEach((p, i) => p.classList.toggle('active', i === step));
 
@@ -3106,7 +3117,10 @@
       const photo = getSelectedPhoto();
       if (!photo) { clearPreview(); return; }
 
-      const url = state.croppedUrl || photo.url;
+      // Show processed photo only on download step, otherwise show original/cropped
+      const url = (state.currentStep === 5 && state.processedPhotoUrl)
+        ? state.processedPhotoUrl
+        : (state.croppedUrl || photo.url);
       const img = $('previewImg');
       img.src = url;
       img.style.display = 'block';
@@ -4666,10 +4680,7 @@
             const photoBlob = await photoResp.blob();
             state.photoBlobUrl = URL.createObjectURL(photoBlob);
             state.processedPhotoUrl = state.photoBlobUrl;
-            const previewImg = $('previewImg');
-            if (previewImg) {
-              previewImg.src = state.processedPhotoUrl;
-            }
+            updatePreview();
             $('downloadPhotoBtn').disabled = false;
           } else {
             console.warn('[download-photo] process-photo failed:', photoResp.status);
@@ -4735,10 +4746,7 @@
           const photoBlob = await photoResp.blob();
           state.photoBlobUrl = URL.createObjectURL(photoBlob);
           state.processedPhotoUrl = state.photoBlobUrl;
-          const previewImg = $('previewImg');
-          if (previewImg) {
-            previewImg.src = state.processedPhotoUrl;
-          }
+          updatePreview();
           $('downloadPhotoBtn').disabled = false;
         } else {
           console.warn('[download-photo] process-photo failed:', photoResp.status);
