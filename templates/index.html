@@ -4887,8 +4887,11 @@
       // Re-init emailjs in case it wasn't initialized at page load
       try { emailjs.init('XJqjmVHK4ISEX0Zam'); } catch (e) { }
 
-      emailjs.send('service_aoewzsq', 'template_hbw13lt', {
-        contact, message, user_agent: navigator.userAgent, time: new Date().toLocaleString()
+      emailjs.send('service_zg4i2zf', 'template_g2b464q', {
+        name: contact,
+        email: contact,
+        title: 'Pixora Feedback',
+        message: message,
       }).then(() => {
         clearTimeout(safetyTimer);
         showToast('Thanks for your feedback!', 'success');
